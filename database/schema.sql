@@ -1,0 +1,198 @@
+-- SpendWise Relational Database Schema (SQLite / PostgreSQL Migration-Ready)
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name VARCHAR(120) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'user',
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+    date_format VARCHAR(20) NOT NULL DEFAULT 'YYYY-MM-DD',
+    theme_preference VARCHAR(30) NOT NULL DEFAULT 'charcoal-emerald',
+    phone VARCHAR(30),
+    bio TEXT,
+    last_login_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    jti VARCHAR(64) NOT NULL UNIQUE,
+    user_agent VARCHAR(255),
+    ip_address VARCHAR(64),
+    is_revoked BOOLEAN NOT NULL DEFAULT 0,
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(80) NOT NULL,
+    type VARCHAR(20) NOT NULL,
+    subcategories TEXT NOT NULL DEFAULT '[]',
+    icon VARCHAR(40) NOT NULL DEFAULT 'tag',
+    color VARCHAR(20) NOT NULL DEFAULT '#10B981',
+    is_system BOOLEAN NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS income_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    category VARCHAR(40) NOT NULL,
+    expected_monthly_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    pay_frequency VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    notes TEXT DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS recurring_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(120) NOT NULL,
+    payment_type VARCHAR(50) NOT NULL,
+    category VARCHAR(80) NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL,
+    frequency VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    next_due_date DATE NOT NULL,
+    last_paid_date DATE,
+    payment_method VARCHAR(50) NOT NULL DEFAULT 'Bank Transfer',
+    reminder_days_before INTEGER NOT NULL DEFAULT 3,
+    is_active BOOLEAN NOT NULL DEFAULT 1,
+    notes VARCHAR(255) DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS loans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    lender VARCHAR(120) DEFAULT '',
+    principal_amount NUMERIC(12, 2) NOT NULL,
+    interest_rate NUMERIC(5, 2) NOT NULL,
+    tenure_months INTEGER NOT NULL,
+    emi_amount NUMERIC(12, 2) NOT NULL,
+    remaining_balance NUMERIC(12, 2) NOT NULL,
+    start_date DATE NOT NULL,
+    next_due_date DATE,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    notes VARCHAR(255) DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL,
+    category VARCHAR(80) NOT NULL,
+    subcategory VARCHAR(80) DEFAULT '',
+    amount NUMERIC(12, 2) NOT NULL,
+    transaction_date DATE NOT NULL,
+    payment_method VARCHAR(50) NOT NULL,
+    description VARCHAR(255) DEFAULT '',
+    income_source_id INTEGER REFERENCES income_sources(id) ON DELETE SET NULL,
+    recurring_payment_id INTEGER REFERENCES recurring_payments(id) ON DELETE SET NULL,
+    loan_id INTEGER REFERENCES loans(id) ON DELETE SET NULL,
+    receipt_filename VARCHAR(255),
+    receipt_original_name VARCHAR(255),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category VARCHAR(80) NOT NULL,
+    month INTEGER NOT NULL,
+    year INTEGER NOT NULL,
+    limit_amount NUMERIC(12, 2) NOT NULL,
+    alert_75_sent BOOLEAN NOT NULL DEFAULT 0,
+    alert_90_sent BOOLEAN NOT NULL DEFAULT 0,
+    alert_100_sent BOOLEAN NOT NULL DEFAULT 0,
+    notes VARCHAR(255) DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, category, month, year)
+);
+
+CREATE TABLE IF NOT EXISTS savings_goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(120) NOT NULL,
+    category VARCHAR(60) NOT NULL DEFAULT 'General',
+    target_amount NUMERIC(12, 2) NOT NULL,
+    current_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    deadline DATE,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    notes TEXT DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS goal_contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id INTEGER NOT NULL REFERENCES savings_goals(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount NUMERIC(12, 2) NOT NULL,
+    contribution_date DATE NOT NULL,
+    note VARCHAR(255) DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS loan_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    loan_id INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    payment_date DATE NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL,
+    principal_component NUMERIC(12, 2) NOT NULL,
+    interest_component NUMERIC(12, 2) NOT NULL,
+    remaining_after NUMERIC(12, 2) NOT NULL,
+    note VARCHAR(255) DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type VARCHAR(40) NOT NULL,
+    severity VARCHAR(20) NOT NULL DEFAULT 'info',
+    title VARCHAR(140) NOT NULL,
+    message TEXT NOT NULL,
+    reference_key VARCHAR(120),
+    is_read BOOLEAN NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key VARCHAR(80) NOT NULL UNIQUE,
+    value TEXT NOT NULL,
+    description VARCHAR(255) DEFAULT '',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(80) NOT NULL,
+    details VARCHAR(255) DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
