@@ -179,6 +179,18 @@ def delete_recurring(rp_id: int):
     return jsonify({"message": "Recurring payment deleted."}), 200
 
 
+@recurring_bp.post("/<int:rp_id>/toggle")
+@login_required
+def toggle_recurring_active(rp_id: int):
+    rp = RecurringPayment.query.filter_by(id=rp_id, user_id=g.current_user.id).first()
+    if not rp:
+        return jsonify({"error": "Recurring payment not found."}), 404
+    rp.is_active = not bool(rp.is_active)
+    db.session.commit()
+    sync_user_notifications(g.current_user.id)
+    return jsonify({"item": _serialize_recurring(rp), "status": "active" if rp.is_active else "paused"}), 200
+
+
 @recurring_bp.post("/<int:rp_id>/pay")
 @login_required
 def mark_recurring_paid(rp_id: int):
