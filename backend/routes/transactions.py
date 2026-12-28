@@ -299,3 +299,26 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.get("/date-bounds")
+@login_required
+def get_transaction_date_bounds():
+    row = (
+        db.session.query(
+            func.min(Transaction.transaction_date),
+            func.max(Transaction.transaction_date),
+            func.count(Transaction.id),
+        )
+        .filter(Transaction.user_id == g.current_user.id)
+        .first()
+    )
+    earliest, latest, total = row
+    if not earliest or not latest:
+        return jsonify({"earliest_date": None, "latest_date": None, "span_days": 0, "transaction_count": 0}), 200
+    return jsonify({
+        "earliest_date": earliest.isoformat(),
+        "latest_date": latest.isoformat(),
+        "span_days": (latest - earliest).days,
+        "transaction_count": int(total),
+    }), 200
