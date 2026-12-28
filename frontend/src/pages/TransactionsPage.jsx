@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Edit2, FileText, Plus, Search, Trash2 } from "lucide-react";
+import { Edit2, FileText, Plus, ScanText, Search, Trash2 } from "lucide-react";
 import { apiOpenBlob, apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -34,6 +34,9 @@ export default function TransactionsPage() {
   const [modalOpen, setModalOpen] = useState(searchParams.get("new") === "1");
   const [editingTx, setEditingTx] = useState(null);
   const [receiptPreview, setReceiptPreview] = useState(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanText, setScanText] = useState("");
+  const [scanning, setScanning] = useState(false);
 
   const currency = user?.currency || "USD";
   const dateFormat = user?.date_format || "YYYY-MM-DD";
@@ -100,6 +103,38 @@ export default function TransactionsPage() {
     setReceiptPreview(null);
   };
 
+  const handleScanReceipt = async (e) => {
+    e.preventDefault();
+    if (!scanText.trim()) {
+      showToast("Paste receipt text first.", "error");
+      return;
+    }
+    setScanning(true);
+    try {
+      const res = await apiRequest("/transactions/parse-receipt", {
+        method: "POST",
+        body: { text: scanText },
+      });
+      const p = res.parsed || {};
+      setScanOpen(false);
+      setScanText("");
+      setEditingTx({
+        type: "expense",
+        category: p.suggested_category || "Other",
+        amount: p.amount ?? "",
+        transaction_date: p.transaction_date || "",
+        description: p.description || "",
+        payment_method: "Card",
+      });
+      setModalOpen(true);
+      showToast(`Extracted receipt (${p.confidence || "medium"} confidence). Review & save.`);
+    } catch (err) {
+      showToast(err.message || "Could not parse receipt text.", "error");
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const uniqueCatNames = [...new Set(categories.map((c) => c.name))];
 
   return (
@@ -111,16 +146,25 @@ export default function TransactionsPage() {
             Search, filter, attach receipts, and manage all income & expense entries.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setEditingTx(null);
-            setModalOpen(true);
-          }}
-        >
-          <Plus size={16} /> Add Transaction
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setScanOpen(true)}
+          >
+            <ScanText size={16} /> Scan Receipt Text
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setEditingTx(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus size={16} /> Add Transaction
+          </button>
+        </div>
       </div>
 
       <div className="grid-3" style={{ marginBottom: "18px" }}>
@@ -401,6 +445,29 @@ export default function TransactionsPage() {
             />
           )
         ) : null}
+      </Modal>
+      <Modal open={scanOpen} onClose={() => setScanOpen(false)} title="Scan Receipt Text (OCR Extractor)" maxWidth={560}>
+        <form onSubmit={handleScanReceipt} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <p style={{ fontSize: "13px", color: "var(--text-muted)", margin: 0 }}>
+            Paste OCR or digital receipt text below. SpendWise will extract the merchant, total amount, date, and suggested category.
+          </p>
+          <textarea
+            className="form-control"
+            rows={7}
+            placeholder={"WHOLE FOODS MARKET\nDate: 2026-02-18\nGRAND TOTAL: $42.50"}
+            value={scanText}
+            onChange={(e) => setScanText(e.target.value)}
+            required
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setScanOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={scanning}>
+              {scanning ? "Extracting..." : "Extract & Pre-fill"}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

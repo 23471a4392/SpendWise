@@ -136,7 +136,7 @@ export default function TransactionModal({
         fd.append("receipt", receiptFile);
       }
 
-      if (initialTx) {
+      if (initialTx?.id) {
         await apiRequest(`/transactions/${initialTx.id}`, { method: "PUT", body: fd });
         showToast("Transaction updated.");
       } else {
