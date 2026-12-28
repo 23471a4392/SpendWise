@@ -230,3 +230,88 @@ def record_loan_payment(loan_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"loan": loan.to_dict(include_payments=True), "payment": payment.to_dict()}), 201
+
+
+def _simulate_strategy(loans: list[Loan], extra_monthly: float, strategy: str) -> dict:
+    items = [
+        {
+            "id": l.id,
+            "name": l.name,
+            "balance": float(l.remaining_balance),
+            "rate": float(l.interest_rate) / (12.0 * 100.0),
+            "apr": float(l.interest_rate),
+            "emi": float(l.emi_amount),
+        }
+        for l in loans
+        if float(l.remaining_balance) > 0
+    ]
+    if not items:
+        return {"months": 0, "total_interest": 0.0, "payoff_order": []}
+
+    total_interest = 0.0
+    payoff_order = []
+    months = 0
+
+    while any(x["balance"] > 0.01 for x in items) and months < 600:
+        months += 1
+        freed_emi = sum(x["emi"] for x in items if x["balance"] <= 0.01)
+        pool = extra_monthly + freed_emi
+
+        # 1. Accrue monthly interest and apply minimum EMI
+        for x in items:
+            if x["balance"] <= 0.01:
+                continue
+            interest = x["balance"] * x["rate"]
+            total_interest += interest
+            x["balance"] += interest
+            pay = min(x["balance"], x["emi"])
+            x["balance"] -= pay
+            if x["balance"] <= 0.01 and x["name"] not in payoff_order:
+                x["balance"] = 0.0
+                payoff_order.append(x["name"])
+
+        # 2. Apply extra pool according to strategy
+        active = [x for x in items if x["balance"] > 0.01]
+        if strategy == "avalanche":
+            active.sort(key=lambda x: (-x["apr"], x["balance"]))
+        else:
+            active.sort(key=lambda x: (x["balance"], -x["apr"]))
+
+        for x in active:
+            if pool <= 0.01:
+                break
+            extra_pay = min(x["balance"], pool)
+            x["balance"] -= extra_pay
+            pool -= extra_pay
+            if x["balance"] <= 0.01 and x["name"] not in payoff_order:
+                x["balance"] = 0.0
+                payoff_order.append(x["name"])
+
+    return {
+        "months": months,
+        "total_interest": round(total_interest, 2),
+        "payoff_order": payoff_order,
+    }
+
+
+@debts_bp.get("/payoff-plan")
+@login_required
+def get_payoff_plan():
+    extra_raw = request.args.get("extra_monthly", "0").strip()
+    ok, extra_or_err = parse_non_negative_amount(extra_raw or 0, "Extra monthly payment")
+    if not ok:
+        return jsonify({"error": extra_or_err}), 400
+
+    active_loans = Loan.query.filter_by(user_id=g.current_user.id, status="active").all()
+    avalanche = _simulate_strategy(active_loans, extra_or_err, "avalanche")
+    snowball = _simulate_strategy(active_loans, extra_or_err, "snowball")
+    interest_saved = round(snowball["total_interest"] - avalanche["total_interest"], 2)
+
+    return jsonify({
+        "extra_monthly": round(extra_or_err, 2),
+        "active_loans_count": len(active_loans),
+        "avalanche": avalanche,
+        "snowball": snowball,
+        "recommended": "avalanche" if interest_saved > 0 else "snowball",
+        "avalanche_interest_savings": max(0.0, interest_saved),
+    }), 200
