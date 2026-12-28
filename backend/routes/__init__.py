@@ -15,6 +15,7 @@ from routes.notifications import notifications_bp
 from routes.admin import admin_bp
 from routes.settings import settings_bp
 from routes.investments import investments_bp
+from routes.insights import insights_bp
 
 ALL_BLUEPRINTS = [
     auth_bp,
@@ -34,4 +35,5 @@ ALL_BLUEPRINTS = [
     admin_bp,
     settings_bp,
     investments_bp,
+    insights_bp,
 ]

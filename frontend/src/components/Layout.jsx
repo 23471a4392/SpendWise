@@ -9,6 +9,7 @@ import {
   CreditCard,
   Landmark,
   LayoutDashboard,
+  Lightbulb,
   LogOut,
   Menu,
   PieChart,
@@ -48,6 +49,7 @@ export default function Layout({ children }) {
       items: [
         { to: "/budgets", label: "Smart Budgets", icon: Wallet },
         { to: "/predictions", label: "AI Predictions", icon: BrainCircuit },
+        { to: "/insights", label: "Smart Insights", icon: Lightbulb },
         { to: "/goals", label: "Savings Goals", icon: PiggyBank },
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
