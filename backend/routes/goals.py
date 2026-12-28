@@ -2,7 +2,7 @@ from datetime import date
 from flask import Blueprint, g, jsonify, request
 from extensions import db
 from models.finance import GoalContribution, SavingsGoal
-from services.finance_calc import estimate_goal_completion
+from services.finance_calc import add_months, estimate_goal_completion
 from services.notification_service import sync_user_notifications
 from utils.auth_decorators import login_required
 from utils.validators import parse_iso_date, parse_non_negative_amount, parse_positive_amount
@@ -185,3 +185,42 @@ def contribute_goal(goal_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"goal": _serialize_goal(goal)}), 201
+
+
+@goals_bp.post("/<int:goal_id>/simulate")
+@login_required
+def simulate_goal_pace(goal_id: int):
+    import math
+
+    goal = SavingsGoal.query.filter_by(id=goal_id, user_id=g.current_user.id).first()
+    if not goal:
+        return jsonify({"error": "Savings goal not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    ok_amt, monthly_amt = parse_positive_amount(data.get("monthly_contribution"), "Monthly contribution")
+    if not ok_amt:
+        return jsonify({"error": monthly_amt}), 400
+
+    remaining = round(max(0.0, float(goal.target_amount) - float(goal.current_amount)), 2)
+    months_needed = 0 if remaining <= 0 else int(math.ceil(remaining / monthly_amt))
+    projected_date = add_months(date.today(), months_needed)
+
+    on_track = None
+    required_monthly = None
+    if goal.deadline:
+        on_track = projected_date <= goal.deadline
+        days_left = max(1, (goal.deadline - date.today()).days)
+        months_left = max(1.0, days_left / 30.4375)
+        required_monthly = round(remaining / months_left, 2) if remaining > 0 else 0.0
+
+    return jsonify({
+        "goal_id": goal.id,
+        "goal_title": goal.title,
+        "remaining_amount": remaining,
+        "monthly_contribution": round(monthly_amt, 2),
+        "months_to_complete": months_needed,
+        "projected_completion_date": projected_date.isoformat(),
+        "deadline": goal.deadline.isoformat() if goal.deadline else None,
+        "on_track_for_deadline": on_track,
+        "required_monthly_for_deadline": required_monthly,
+    }), 200
