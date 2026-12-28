@@ -130,3 +130,41 @@ def delete_budget(budget_id: int):
     db.session.delete(budget)
     db.session.commit()
     return jsonify({"message": "Budget deleted."}), 200
+
+
+@budgets_bp.get("/overspend")
+@login_required
+def top_overspend_categories():
+    today = date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return jsonify({"error": "Invalid month or year."}), 400
+
+    budgets = Budget.query.filter_by(user_id=g.current_user.id, month=month, year=year).all()
+    spending = get_month_category_spending(g.current_user.id, month, year)
+    overspent = []
+    total_overage = 0.0
+    for b in budgets:
+        spent = float(spending.get(b.category, 0.0))
+        limit_val = float(b.limit_amount)
+        if spent > limit_val:
+            overage = round(spent - limit_val, 2)
+            total_overage += overage
+            overspent.append({
+                "category": b.category,
+                "limit_amount": round(limit_val, 2),
+                "spent_amount": round(spent, 2),
+                "overage_amount": overage,
+                "utilization_pct": round((spent / limit_val) * 100, 1) if limit_val > 0 else 0.0,
+            })
+
+    overspent.sort(key=lambda x: x["overage_amount"], reverse=True)
+    return jsonify({
+        "month": month,
+        "year": year,
+        "overspent_count": len(overspent),
+        "total_overage": round(total_overage, 2),
+        "categories": overspent,
+    }), 200
