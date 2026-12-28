@@ -1,8 +1,9 @@
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func
 from extensions import db
-from models.finance import Budget, Category, Loan, SavingsGoal, Transaction
-from models.system import AppSetting, AuditLog
+from models.finance import Budget, Category, Loan, RecurringPayment, SavingsGoal, Transaction
+from models.investment import InvestmentHolding
+from models.system import AppSetting, AuditLog, Notification
 from models.user import User, UserSession
 from services.auth_service import log_audit
 from utils.auth_decorators import admin_required
@@ -134,6 +135,23 @@ def update_user_account(user_id: int):
     db.session.commit()
     log_audit(g.current_user.id, "admin_update_user", f"Updated user #{target.id} ({target.status}/{target.role})")
     return jsonify({"user": target.to_dict()}), 200
+
+
+@admin_bp.get("/metrics")
+@admin_required
+def admin_platform_metrics():
+    return jsonify({
+        "users": User.query.count(),
+        "active_sessions": UserSession.query.filter_by(is_revoked=False).count(),
+        "transactions": Transaction.query.count(),
+        "budgets": Budget.query.count(),
+        "savings_goals": SavingsGoal.query.count(),
+        "recurring_payments": RecurringPayment.query.count(),
+        "loans": Loan.query.count(),
+        "investment_holdings": InvestmentHolding.query.count(),
+        "notifications": Notification.query.count(),
+        "audit_logs": AuditLog.query.count(),
+    }), 200
 
 
 @admin_bp.get("/categories")
