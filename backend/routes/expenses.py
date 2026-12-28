@@ -84,3 +84,35 @@ def expense_summary():
         "unusual_expenses": unusual,
         "recent_expenses": [t.to_dict() for t in month_expenses[:30]],
     }), 200
+
+
+@expenses_bp.get("/mom-delta")
+@login_required
+def expense_category_mom_delta():
+    today = date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return jsonify({"error": "Invalid month or year."}), 400
+    prev_m = 12 if month == 1 else month - 1
+    prev_y = year - 1 if month == 1 else year
+
+    txs = Transaction.query.filter_by(user_id=g.current_user.id, type="expense").all()
+    cur_map = defaultdict(float)
+    prev_map = defaultdict(float)
+    for tx in txs:
+        if tx.transaction_date.year == year and tx.transaction_date.month == month:
+            cur_map[tx.category] += float(tx.amount)
+        elif tx.transaction_date.year == prev_y and tx.transaction_date.month == prev_m:
+            prev_map[tx.category] += float(tx.amount)
+
+    rows = []
+    for cat in sorted(set(cur_map.keys()) | set(prev_map.keys())):
+        c_val = round(cur_map.get(cat, 0.0), 2)
+        p_val = round(prev_map.get(cat, 0.0), 2)
+        diff = round(c_val - p_val, 2)
+        pct = round((diff / p_val) * 100, 1) if p_val > 0 else (100.0 if c_val > 0 else 0.0)
+        rows.append({"category": cat, "current": c_val, "previous": p_val, "diff": diff, "change_pct": pct})
+    rows.sort(key=lambda r: abs(r["diff"]), reverse=True)
+    return jsonify({"month": month, "year": year, "previous": f"{prev_y}-{prev_m:02d}", "categories": rows}), 200
