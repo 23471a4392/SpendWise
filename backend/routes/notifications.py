@@ -52,3 +52,11 @@ def delete_notification(notif_id: int):
     db.session.delete(notif)
     db.session.commit()
     return jsonify({"message": "Notification deleted."}), 200
+
+
+@notifications_bp.delete("/clear-read")
+@login_required
+def clear_read_notifications():
+    deleted = Notification.query.filter_by(user_id=g.current_user.id, is_read=True).delete(synchronize_session=False)
+    db.session.commit()
+    return jsonify({"deleted_count": int(deleted)}), 200
