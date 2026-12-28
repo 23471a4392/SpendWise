@@ -8,6 +8,7 @@ from utils.auth_decorators import login_required
 from utils.validators import (
     SUPPORTED_CURRENCIES,
     SUPPORTED_DATE_FORMATS,
+    SUPPORTED_PAYMENT_METHODS,
     SUPPORTED_THEMES,
     validate_email,
     validate_password,
@@ -137,3 +138,29 @@ def delete_account():
     db.session.delete(user)
     db.session.commit()
     return jsonify({"message": "Your account and all associated data have been permanently deleted."}), 200
+
+
+CURRENCY_METADATA = {
+    "USD": {"symbol": "$", "name": "US Dollar", "decimals": 2},
+    "EUR": {"symbol": "€", "name": "Euro", "decimals": 2},
+    "GBP": {"symbol": "£", "name": "British Pound", "decimals": 2},
+    "INR": {"symbol": "₹", "name": "Indian Rupee", "decimals": 2},
+    "CAD": {"symbol": "CA$", "name": "Canadian Dollar", "decimals": 2},
+    "AUD": {"symbol": "A$", "name": "Australian Dollar", "decimals": 2},
+    "JPY": {"symbol": "¥", "name": "Japanese Yen", "decimals": 0},
+}
+
+
+@settings_bp.get("/currencies")
+@login_required
+def get_supported_preferences():
+    currencies = [
+        {"code": code, **CURRENCY_METADATA.get(code, {"symbol": code, "name": code, "decimals": 2})}
+        for code in sorted(SUPPORTED_CURRENCIES)
+    ]
+    return jsonify({
+        "currencies": currencies,
+        "date_formats": sorted(SUPPORTED_DATE_FORMATS),
+        "themes": sorted(SUPPORTED_THEMES),
+        "payment_methods": sorted(SUPPORTED_PAYMENT_METHODS),
+    }), 200
