@@ -84,3 +84,44 @@ def expense_summary():
         "unusual_expenses": unusual,
         "recent_expenses": [t.to_dict() for t in month_expenses[:30]],
     }), 200
+
+
+@expenses_bp.get("/heatmap")
+@login_required
+def expense_heatmap():
+    today = date.today()
+    try:
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return jsonify({"error": "Invalid year parameter."}), 400
+    if not (2000 <= year <= 2100):
+        return jsonify({"error": "Year must be between 2000 and 2100."}), 400
+
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.type == "expense",
+        Transaction.transaction_date >= date(year, 1, 1),
+        Transaction.transaction_date <= date(year, 12, 31),
+    ).all()
+
+    by_day = defaultdict(float)
+    for tx in txs:
+        by_day[tx.transaction_date.isoformat()] += float(tx.amount)
+
+    max_amt = max(by_day.values(), default=0.0)
+    days = []
+    for iso in sorted(by_day.keys()):
+        amt = round(by_day[iso], 2)
+        if max_amt <= 0 or amt <= 0:
+            level = 0
+        else:
+            ratio = amt / max_amt
+            level = 4 if ratio >= 0.75 else (3 if ratio >= 0.5 else (2 if ratio >= 0.25 else 1))
+        days.append({"date": iso, "amount": amt, "intensity": level})
+
+    return jsonify({
+        "year": year,
+        "max_daily_spend": round(max_amt, 2),
+        "active_days": len(days),
+        "days": days,
+    }), 200
