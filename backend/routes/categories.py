@@ -1,7 +1,7 @@
 from flask import Blueprint, g, jsonify, request
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from extensions import db
-from models.finance import Category
+from models.finance import Budget, Category, Transaction
 from utils.auth_decorators import login_required
 
 categories_bp = Blueprint("categories", __name__, url_prefix="/api/categories")
@@ -19,6 +19,42 @@ def list_categories():
 
     cats = query.order_by(Category.is_system.desc(), Category.name.asc()).all()
     return jsonify({"categories": [c.to_dict() for c in cats]}), 200
+
+
+@categories_bp.get("/usage")
+@login_required
+def category_usage_stats():
+    user_id = g.current_user.id
+    tx_rows = (
+        db.session.query(
+            Transaction.type,
+            Transaction.category,
+            func.count(Transaction.id),
+            func.coalesce(func.sum(Transaction.amount), 0.0),
+        )
+        .filter(Transaction.user_id == user_id)
+        .group_by(Transaction.type, Transaction.category)
+        .all()
+    )
+    budget_rows = (
+        db.session.query(Budget.category, func.count(Budget.id))
+        .filter(Budget.user_id == user_id)
+        .group_by(Budget.category)
+        .all()
+    )
+    budget_counts = {cat: int(cnt) for cat, cnt in budget_rows}
+
+    usage = []
+    for tx_type, cat, cnt, total in tx_rows:
+        usage.append({
+            "type": tx_type,
+            "category": cat,
+            "transaction_count": int(cnt),
+            "total_amount": round(float(total), 2),
+            "budget_count": budget_counts.get(cat, 0),
+        })
+    usage.sort(key=lambda r: r["total_amount"], reverse=True)
+    return jsonify({"usage": usage, "category_count": len(usage)}), 200
 
 
 @categories_bp.post("")
