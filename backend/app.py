@@ -24,6 +24,14 @@ def create_app(config_class=Config) -> Flask:
     for bp in ALL_BLUEPRINTS:
         app.register_blueprint(bp)
 
+    @app.after_request
+    def apply_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        return response
+
     @app.get("/api/health")
     def health():
         return jsonify({"status": "ok", "service": "SpendWise API"}), 200
