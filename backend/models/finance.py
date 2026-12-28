@@ -344,3 +344,29 @@ class LoanPayment(db.Model):
             "note": self.note or "",
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class CategorizationRule(db.Model):
+    __tablename__ = "categorization_rules"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    keyword = db.Column(db.String(120), nullable=False)
+    match_field = db.Column(db.String(30), nullable=False, default="description")
+    tx_type = db.Column(db.String(20), nullable=False, default="expense")
+    target_category = db.Column(db.String(80), nullable=False)
+    target_subcategory = db.Column(db.String(80), nullable=False, default="")
+    priority = db.Column(db.Integer, nullable=False, default=10)
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "keyword": self.keyword,
+            "match_field": self.match_field,
+            "tx_type": self.tx_type,
+            "target_category": self.target_category,
+            "target_subcategory": self.target_subcategory,
+            "priority": self.priority,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }

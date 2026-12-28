@@ -24,6 +24,9 @@ export default function ExpensesPage() {
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [catForm, setCatForm] = useState({ name: "", subcategories: "", color: "#10B981" });
   const [submitting, setSubmitting] = useState(false);
+  const [rules, setRules] = useState([]);
+  const [ruleForm, setRuleForm] = useState({ keyword: "", target_category: "Dining", target_subcategory: "", match_field: "description" });
+  const [applyingRules, setApplyingRules] = useState(false);
 
   const currency = user?.currency || "USD";
   const dateFormat = user?.date_format || "YYYY-MM-DD";
@@ -31,12 +34,14 @@ export default function ExpensesPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [expRes, catRes] = await Promise.all([
+      const [expRes, catRes, rulesRes] = await Promise.all([
         apiRequest(`/expenses/summary?month=${month}&year=${year}`),
         apiRequest("/categories?type=expense"),
+        apiRequest("/rules"),
       ]);
       setData(expRes);
       setCustomCategories((catRes.categories || []).filter((c) => !c.is_system));
+      setRules(rulesRes.rules || []);
     } catch (err) {
       showToast(err.message || "Failed to load expenses.", "error");
     } finally {
@@ -81,6 +86,42 @@ export default function ExpensesPage() {
       loadData();
     } catch (err) {
       showToast(err.message || "Failed to delete category.", "error");
+    }
+  };
+
+  const handleCreateRule = async (e) => {
+    e.preventDefault();
+    if (!ruleForm.keyword.trim() || !ruleForm.target_category.trim()) return;
+    try {
+      await apiRequest("/rules", { method: "POST", body: ruleForm });
+      showToast("Auto-categorization rule saved.");
+      setRuleForm({ keyword: "", target_category: "Dining", target_subcategory: "", match_field: "description" });
+      loadData();
+    } catch (err) {
+      showToast(err.message || "Failed to create rule.", "error");
+    }
+  };
+
+  const handleDeleteRule = async (ruleId) => {
+    try {
+      await apiRequest(`/rules/${ruleId}`, { method: "DELETE" });
+      showToast("Rule removed.");
+      loadData();
+    } catch (err) {
+      showToast(err.message || "Failed to delete rule.", "error");
+    }
+  };
+
+  const handleApplyRules = async () => {
+    setApplyingRules(true);
+    try {
+      const res = await apiRequest("/rules/apply", { method: "POST", body: { only_uncategorized: false } });
+      showToast(`Auto-categorized ${res.updated_count} transaction(s).`);
+      loadData();
+    } catch (err) {
+      showToast(err.message || "Failed to apply rules.", "error");
+    } finally {
+      setApplyingRules(false);
     }
   };
 
@@ -272,6 +313,72 @@ export default function ExpensesPage() {
               </div>
             ) : (
               <div className="empty-state">No expenses recorded in this month.</div>
+            )}
+          </div>
+
+          <div className="card" style={{ marginTop: "18px" }}>
+            <div className="card-header" style={{ flexWrap: "wrap", gap: "10px" }}>
+              <div>
+                <h3 className="card-title">Smart Expense Categorization Rules</h3>
+                <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: 0 }}>
+                  Automatically tag matching descriptions or payment methods into target categories.
+                </p>
+              </div>
+              <button type="button" className="btn btn-gold btn-sm" onClick={handleApplyRules} disabled={applyingRules || rules.length === 0}>
+                {applyingRules ? "Applying..." : "Run Rules on Expenses"}
+              </button>
+            </div>
+            <form onSubmit={handleCreateRule} className="form-grid" style={{ marginBottom: "14px" }}>
+              <div className="form-group">
+                <label className="form-label">Keyword</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g., starbucks, uber"
+                  value={ruleForm.keyword}
+                  onChange={(e) => setRuleForm({ ...ruleForm, keyword: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Match Field</label>
+                <select className="form-control" value={ruleForm.match_field} onChange={(e) => setRuleForm({ ...ruleForm, match_field: e.target.value })}>
+                  <option value="description">Description</option>
+                  <option value="payment_method">Payment Method</option>
+                  <option value="any">Any</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Target Category</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={ruleForm.target_category}
+                  onChange={(e) => setRuleForm({ ...ruleForm, target_category: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group" style={{ justifyContent: "flex-end" }}>
+                <button type="submit" className="btn btn-primary btn-sm">
+                  <Plus size={14} /> Add Rule
+                </button>
+              </div>
+            </form>
+            {rules.length ? (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {rules.map((r) => (
+                  <div key={r.id} className="badge badge-muted" style={{ display: "inline-flex", alignItems: "center", gap: "8px", padding: "6px 10px" }}>
+                    <span>
+                      <strong>{r.keyword}</strong> ({r.match_field}) → {r.target_category}
+                    </span>
+                    <button type="button" className="btn-icon" onClick={() => handleDeleteRule(r.id)} aria-label="Delete rule">
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">No smart categorization rules configured yet.</div>
             )}
           </div>
         </>

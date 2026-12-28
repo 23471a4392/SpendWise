@@ -9,6 +9,7 @@ from models.finance import (
     RecurringPayment,
     Loan,
     LoanPayment,
+    CategorizationRule,
 )
 from models.system import Notification, AppSetting, AuditLog
 from models.investment import InvestmentHolding, InvestmentTransaction
@@ -26,6 +27,7 @@ __all__ = [
     "RecurringPayment",
     "Loan",
     "LoanPayment",
+    "CategorizationRule",
     "Notification",
     "AppSetting",
     "AuditLog",
