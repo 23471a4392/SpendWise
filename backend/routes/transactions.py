@@ -299,3 +299,47 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.get("/duplicates")
+@login_required
+def detect_duplicate_transactions():
+    try:
+        window_days = int(request.args.get("window_days", "3"))
+    except ValueError:
+        return jsonify({"error": "window_days must be an integer."}), 400
+    if window_days < 0 or window_days > 30:
+        return jsonify({"error": "window_days must be between 0 and 30."}), 400
+
+    txs = (
+        Transaction.query.filter_by(user_id=g.current_user.id)
+        .order_by(Transaction.transaction_date.asc(), Transaction.id.asc())
+        .all()
+    )
+    groups = {}
+    for tx in txs:
+        key = (tx.type, round(float(tx.amount), 2), tx.category.lower())
+        groups.setdefault(key, []).append(tx)
+
+    pairs = []
+    for key, items in groups.items():
+        if len(items) < 2:
+            continue
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                diff_days = abs((items[j].transaction_date - items[i].transaction_date).days)
+                if diff_days <= window_days:
+                    pairs.append({
+                        "days_apart": diff_days,
+                        "amount": round(float(items[i].amount), 2),
+                        "category": items[i].category,
+                        "type": items[i].type,
+                        "first": items[i].to_dict(),
+                        "second": items[j].to_dict(),
+                    })
+
+    return jsonify({
+        "window_days": window_days,
+        "duplicate_pair_count": len(pairs),
+        "pairs": pairs[:50],
+    }), 200
