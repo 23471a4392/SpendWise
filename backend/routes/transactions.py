@@ -299,3 +299,28 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.get("/audit")
+@login_required
+def audit_transaction_hygiene():
+    txs = Transaction.query.filter_by(user_id=g.current_user.id).all()
+    missing_receipt = [t.id for t in txs if t.type == "expense" and not t.receipt_filename]
+    missing_description = [t.id for t in txs if not (t.description or "").strip()]
+    uncategorized = [t.id for t in txs if (t.category or "").strip().lower() in {"other", "uncategorized", ""}]
+
+    total = len(txs)
+    clean_count = sum(
+        1 for t in txs
+        if (t.description or "").strip() and (t.category or "").strip().lower() not in {"other", "uncategorized", ""}
+    )
+    quality_score = round((clean_count / total) * 100, 1) if total > 0 else 100.0
+
+    return jsonify({
+        "total_transactions": total,
+        "quality_score_pct": quality_score,
+        "missing_receipt_count": len(missing_receipt),
+        "missing_description_count": len(missing_description),
+        "uncategorized_count": len(uncategorized),
+        "sample_uncategorized_ids": uncategorized[:10],
+    }), 200
