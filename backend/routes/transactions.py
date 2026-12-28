@@ -299,3 +299,57 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.post("/bulk-update")
+@login_required
+def bulk_update_transactions():
+    data = request.get_json(silent=True) or {}
+    ids = data.get("ids", [])
+    if not isinstance(ids, list) or not ids:
+        return jsonify({"error": "Select at least one transaction ID."}), 400
+
+    category = str(data.get("category", "")).strip()[:80]
+    payment_method = str(data.get("payment_method", "")).strip()[:50]
+    if not category and not payment_method:
+        return jsonify({"error": "Provide a category or payment method to update."}), 400
+
+    clean_ids = [int(i) for i in ids if str(i).isdigit()]
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.id.in_(clean_ids),
+    ).all()
+
+    for tx in txs:
+        if category:
+            tx.category = category
+        if payment_method:
+            tx.payment_method = payment_method
+
+    db.session.commit()
+    sync_user_notifications(g.current_user.id)
+    log_audit(g.current_user.id, "bulk_update_transactions", f"Updated {len(txs)} transactions")
+    return jsonify({"updated_count": len(txs)}), 200
+
+
+@transactions_bp.post("/bulk-delete")
+@login_required
+def bulk_delete_transactions():
+    data = request.get_json(silent=True) or {}
+    ids = data.get("ids", [])
+    if not isinstance(ids, list) or not ids:
+        return jsonify({"error": "Select at least one transaction ID."}), 400
+
+    clean_ids = [int(i) for i in ids if str(i).isdigit()]
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.id.in_(clean_ids),
+    ).all()
+
+    for tx in txs:
+        _remove_receipt_file(tx.receipt_filename)
+        db.session.delete(tx)
+
+    db.session.commit()
+    log_audit(g.current_user.id, "bulk_delete_transactions", f"Deleted {len(txs)} transactions")
+    return jsonify({"deleted_count": len(txs)}), 200
