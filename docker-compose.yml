@@ -1,0 +1,25 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env.example
+    environment:
+      - DATABASE_URL=sqlite:////app/data/spendwise.db
+    volumes:
+      - spendwise_data:/app/data
+      - spendwise_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  spendwise_data:
+  spendwise_uploads:
