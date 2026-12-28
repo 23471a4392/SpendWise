@@ -86,7 +86,10 @@ export default function Layout({ children }) {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Primary sidebar">
         <div className="sidebar-header">
           <div className="brand-mark">
             <div className="brand-icon">
@@ -107,7 +110,7 @@ export default function Layout({ children }) {
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" aria-label="Main navigation">
           {navSections.map((section) => (
             <div key={section.label}>
               <div className="nav-section-label">{section.label}</div>
@@ -223,7 +226,7 @@ export default function Layout({ children }) {
           </div>
         ) : null}
 
-        <main className="page-container">{children}</main>
+        <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
       </div>
     </div>
   );
