@@ -1,6 +1,7 @@
 import json
 from flask import Blueprint, Response, g, jsonify, request
 from extensions import db
+from models.system import AppSetting
 from models.user import User, UserSession
 from services.auth_service import log_audit
 from services.backup_service import export_user_backup, restore_user_backup
@@ -137,3 +138,59 @@ def delete_account():
     db.session.delete(user)
     db.session.commit()
     return jsonify({"message": "Your account and all associated data have been permanently deleted."}), 200
+
+
+DEFAULT_DASHBOARD_WIDGETS = [
+    {"id": "kpis", "label": "Key Performance Indicators", "visible": True},
+    {"id": "cashflow_charts", "label": "Income vs Expense & Category Charts", "visible": True},
+    {"id": "trend_chart", "label": "Monthly Financial Trend", "visible": True},
+    {"id": "recent_transactions", "label": "Recent Transactions", "visible": True},
+    {"id": "upcoming_payments", "label": "Upcoming Recurring Bills", "visible": True},
+    {"id": "savings_goals", "label": "Savings Goal Progress", "visible": True},
+]
+
+
+@settings_bp.get("/dashboard-layout")
+@login_required
+def get_dashboard_layout():
+    key = f"dashboard_layout:{g.current_user.id}"
+    row = AppSetting.query.filter_by(key=key).first()
+    if not row:
+        return jsonify({"widgets": DEFAULT_DASHBOARD_WIDGETS}), 200
+    try:
+        widgets = json.loads(row.value)
+        if not isinstance(widgets, list):
+            widgets = DEFAULT_DASHBOARD_WIDGETS
+    except Exception:
+        widgets = DEFAULT_DASHBOARD_WIDGETS
+    return jsonify({"widgets": widgets}), 200
+
+
+@settings_bp.put("/dashboard-layout")
+@login_required
+def update_dashboard_layout():
+    data = request.get_json(silent=True) or {}
+    widgets = data.get("widgets")
+    if not isinstance(widgets, list) or not widgets:
+        return jsonify({"error": "widgets must be a non-empty list."}), 400
+
+    valid_ids = {w["id"] for w in DEFAULT_DASHBOARD_WIDGETS}
+    cleaned = []
+    for item in widgets:
+        if not isinstance(item, dict) or item.get("id") not in valid_ids:
+            return jsonify({"error": "Invalid widget configuration item."}), 400
+        cleaned.append({
+            "id": item["id"],
+            "label": str(item.get("label") or item["id"])[:80],
+            "visible": bool(item.get("visible", True)),
+        })
+
+    key = f"dashboard_layout:{g.current_user.id}"
+    row = AppSetting.query.filter_by(key=key).first()
+    if row:
+        row.value = json.dumps(cleaned)
+    else:
+        row = AppSetting(key=key, value=json.dumps(cleaned), description="User dashboard widget layout")
+        db.session.add(row)
+    db.session.commit()
+    return jsonify({"widgets": cleaned}), 200
