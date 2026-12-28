@@ -16,6 +16,7 @@ import {
   Repeat,
   Settings,
   ShieldCheck,
+  Store,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -41,6 +42,7 @@ export default function Layout({ children }) {
         { to: "/transactions", label: "Transactions", icon: ArrowLeftRight },
         { to: "/income", label: "Income", icon: TrendingUp },
         { to: "/expenses", label: "Expenses", icon: TrendingDown },
+        { to: "/merchants", label: "Merchants", icon: Store },
       ],
     },
     {
