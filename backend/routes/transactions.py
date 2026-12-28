@@ -7,6 +7,7 @@ from extensions import db
 from models.finance import IncomeSource, Transaction
 from services.auth_service import log_audit
 from services.notification_service import sync_user_notifications
+from services.receipt_parser import parse_receipt_text
 from utils.auth_decorators import login_required
 from utils.validators import parse_iso_date, parse_positive_amount
 
@@ -299,3 +300,16 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.post("/parse-receipt")
+@login_required
+def parse_receipt():
+    payload = request.get_json(silent=True) or {}
+    raw_text = str(payload.get("text", "")).strip()
+    if not raw_text:
+        return jsonify({"error": "Receipt text is required for parsing."}), 400
+    if len(raw_text) > 20000:
+        return jsonify({"error": "Receipt text exceeds 20,000 characters."}), 400
+    parsed = parse_receipt_text(raw_text)
+    return jsonify({"parsed": parsed}), 200
