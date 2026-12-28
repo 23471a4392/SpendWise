@@ -5,6 +5,7 @@ from config import Config
 from extensions import db, migrate
 from routes import ALL_BLUEPRINTS
 from services.seed_service import seed_defaults
+from utils.monitoring import register_monitoring
 
 
 def create_app(config_class=Config) -> Flask:
@@ -23,6 +24,8 @@ def create_app(config_class=Config) -> Flask:
 
     for bp in ALL_BLUEPRINTS:
         app.register_blueprint(bp)
+
+    register_monitoring(app)
 
     @app.get("/api/health")
     def health():
