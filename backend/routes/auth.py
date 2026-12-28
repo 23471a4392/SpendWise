@@ -10,12 +10,14 @@ from services.auth_service import (
 from services.notification_service import sync_user_notifications
 from services.seed_service import get_app_setting
 from utils.auth_decorators import login_required
+from utils.rate_limiter import rate_limit
 from utils.validators import validate_email, validate_password
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 
 @auth_bp.post("/register")
+@rate_limit(max_requests=20, window_seconds=60, config_key="RATE_LIMIT_AUTH_MAX")
 def register():
     if get_app_setting("registration_enabled", "true").lower() != "true":
         return jsonify({"error": "New registrations are currently disabled by the administrator."}), 403
@@ -61,6 +63,7 @@ def register():
 
 
 @auth_bp.post("/login")
+@rate_limit(max_requests=20, window_seconds=60, config_key="RATE_LIMIT_AUTH_MAX")
 def login():
     data = request.get_json(silent=True) or {}
     ok_email, email_or_err = validate_email(data.get("email", ""))
@@ -131,6 +134,7 @@ def revoke_session(session_id: int):
 
 
 @auth_bp.post("/forgot-password")
+@rate_limit(max_requests=10, window_seconds=60, config_key="RATE_LIMIT_AUTH_MAX")
 def forgot_password():
     data = request.get_json(silent=True) or {}
     ok_email, email_or_err = validate_email(data.get("email", ""))
