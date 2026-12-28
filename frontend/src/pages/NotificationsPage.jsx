@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Bell, Check, CheckCheck, Trash2 } from "lucide-react";
+import { Bell, Check, CheckCheck, Mail, Trash2 } from "lucide-react";
 import { apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { formatDate } from "../utils/format";
+import Modal from "../components/Modal";
 
 export default function NotificationsPage() {
   const { user, setUnreadCount } = useAuth();
@@ -11,6 +12,8 @@ export default function NotificationsPage() {
   const [items, setItems] = useState([]);
   const [filterType, setFilterType] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [digestPreview, setDigestPreview] = useState(null);
+  const [sendingDigest, setSendingDigest] = useState(false);
 
   const dateFormat = user?.date_format || "YYYY-MM-DD";
 
@@ -59,6 +62,19 @@ export default function NotificationsPage() {
     }
   };
 
+  const handleSendDigest = async () => {
+    setSendingDigest(true);
+    try {
+      const res = await apiRequest("/notifications/send-digest", { method: "POST", body: {} });
+      setDigestPreview(res.digest);
+      showToast(res.digest?.sent ? "Email digest sent via SMTP." : "Generated email digest preview.");
+    } catch (err) {
+      showToast(err.message || "Failed to generate digest.", "error");
+    } finally {
+      setSendingDigest(false);
+    }
+  };
+
   const filtered = filterType === "all" ? items : items.filter((n) => n.type === filterType);
 
   return (
@@ -70,9 +86,14 @@ export default function NotificationsPage() {
             Real-time alerts from your budgets, upcoming bills, loan EMIs, and savings milestones.
           </p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={markAllRead}>
-          <CheckCheck size={16} /> Mark All Read
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-gold" onClick={handleSendDigest} disabled={sendingDigest}>
+            <Mail size={16} /> {sendingDigest ? "Preparing..." : "Email Digest"}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={markAllRead}>
+            <CheckCheck size={16} /> Mark All Read
+          </button>
+        </div>
       </div>
 
       <div className="card" style={{ marginBottom: "18px", padding: "14px 18px" }}>
@@ -151,6 +172,32 @@ export default function NotificationsPage() {
           </div>
         )}
       </div>
+      <Modal open={Boolean(digestPreview)} onClose={() => setDigestPreview(null)} title="Email Digest Preview" maxWidth={560}>
+        {digestPreview ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            <div style={{ fontSize: "13px" }}>
+              <strong>To:</strong> {digestPreview.to} · <strong>Mode:</strong>{" "}
+              <span className="badge badge-muted">{digestPreview.delivery_mode}</span>
+            </div>
+            <div style={{ fontSize: "13px" }}>
+              <strong>Subject:</strong> {digestPreview.subject}
+            </div>
+            <pre
+              style={{
+                background: "var(--bg-elevated)",
+                padding: "12px",
+                borderRadius: "8px",
+                whiteSpace: "pre-wrap",
+                fontSize: "12.5px",
+                color: "var(--text-secondary)",
+                margin: 0,
+              }}
+            >
+              {digestPreview.text_body}
+            </pre>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
