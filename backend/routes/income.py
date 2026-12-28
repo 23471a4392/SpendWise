@@ -164,3 +164,45 @@ def delete_income_source(source_id: int):
     db.session.delete(src)
     db.session.commit()
     return jsonify({"message": "Income source deleted."}), 200
+
+
+@income_bp.get("/stability")
+@login_required
+def income_stability_metrics():
+    txs = Transaction.query.filter_by(user_id=g.current_user.id, type="income").all()
+    if not txs:
+        return jsonify({
+            "source_count": 0,
+            "total_income": 0.0,
+            "top_source_share_pct": 0.0,
+            "hhi": 0.0,
+            "diversification_score": 0.0,
+            "label": "No Data",
+        }), 200
+
+    by_cat = defaultdict(float)
+    total = 0.0
+    for tx in txs:
+        amt = float(tx.amount)
+        by_cat[tx.category] += amt
+        total += amt
+
+    shares = [v / total for v in by_cat.values()]
+    hhi = sum(s * s for s in shares)  # 1.0 = single source, lower = more diversified
+    div_score = round((1.0 - hhi) * 100, 1)
+    top_share = round(max(shares) * 100, 1)
+    if len(by_cat) == 1:
+        label = "Concentrated"
+    elif div_score >= 50:
+        label = "Diversified"
+    else:
+        label = "Moderate"
+
+    return jsonify({
+        "source_count": len(by_cat),
+        "total_income": round(total, 2),
+        "top_source_share_pct": top_share,
+        "hhi": round(hhi, 4),
+        "diversification_score": div_score,
+        "label": label,
+    }), 200
