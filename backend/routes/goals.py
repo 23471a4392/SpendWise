@@ -2,7 +2,7 @@ from datetime import date
 from flask import Blueprint, g, jsonify, request
 from extensions import db
 from models.finance import GoalContribution, SavingsGoal
-from services.finance_calc import estimate_goal_completion
+from services.finance_calc import add_months, estimate_goal_completion
 from services.notification_service import sync_user_notifications
 from utils.auth_decorators import login_required
 from utils.validators import parse_iso_date, parse_non_negative_amount, parse_positive_amount
@@ -185,3 +185,45 @@ def contribute_goal(goal_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"goal": _serialize_goal(goal)}), 201
+
+
+@goals_bp.get("/velocity")
+@login_required
+def get_savings_velocity():
+    try:
+        months = int(request.args.get("months", "6"))
+    except ValueError:
+        return jsonify({"error": "months must be an integer."}), 400
+    if months < 1 or months > 24:
+        return jsonify({"error": "months must be between 1 and 24."}), 400
+
+    today = date.today()
+    start_dt = add_months(today.replace(day=1), -(months - 1))
+    contribs = GoalContribution.query.filter(
+        GoalContribution.user_id == g.current_user.id,
+        GoalContribution.contribution_date >= start_dt,
+    ).all()
+
+    buckets = {}
+    for i in range(months):
+        m_dt = add_months(start_dt, i)
+        ym = m_dt.strftime("%Y-%m")
+        buckets[ym] = {"month": ym, "label": m_dt.strftime("%b %Y"), "contributed": 0.0, "count": 0}
+
+    for c in contribs:
+        ym = c.contribution_date.strftime("%Y-%m")
+        if ym in buckets:
+            buckets[ym]["contributed"] += float(c.amount)
+            buckets[ym]["count"] += 1
+
+    series = [
+        {**buckets[ym], "contributed": round(buckets[ym]["contributed"], 2)}
+        for ym in sorted(buckets.keys())
+    ]
+    total_contributed = round(sum(s["contributed"] for s in series), 2)
+    return jsonify({
+        "months": months,
+        "total_contributed": total_contributed,
+        "average_monthly_velocity": round(total_contributed / months, 2),
+        "series": series,
+    }), 200
