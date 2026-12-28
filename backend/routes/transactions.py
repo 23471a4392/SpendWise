@@ -83,6 +83,31 @@ def list_transactions():
             return jsonify({"error": ed}), 400
         query = query.filter(Transaction.transaction_date <= ed)
 
+    min_amt_raw = request.args.get("min_amount", "").strip()
+    max_amt_raw = request.args.get("max_amount", "").strip()
+    min_amt = None
+    max_amt = None
+    if min_amt_raw:
+        try:
+            min_amt = float(min_amt_raw)
+        except ValueError:
+            return jsonify({"error": "min_amount must be a valid number."}), 400
+        query = query.filter(Transaction.amount >= min_amt)
+    if max_amt_raw:
+        try:
+            max_amt = float(max_amt_raw)
+        except ValueError:
+            return jsonify({"error": "max_amount must be a valid number."}), 400
+        query = query.filter(Transaction.amount <= max_amt)
+    if min_amt is not None and max_amt is not None and min_amt > max_amt:
+        return jsonify({"error": "min_amount cannot exceed max_amount."}), 400
+
+    has_receipt = request.args.get("has_receipt", "").strip().lower()
+    if has_receipt == "true":
+        query = query.filter(Transaction.receipt_filename.isnot(None))
+    elif has_receipt == "false":
+        query = query.filter(Transaction.receipt_filename.is_(None))
+
     search = request.args.get("search", "").strip()
     if search:
         like_pat = f"%{search}%"
