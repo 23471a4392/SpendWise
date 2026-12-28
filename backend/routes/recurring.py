@@ -212,3 +212,34 @@ def mark_recurring_paid(rp_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"item": _serialize_recurring(rp), "transaction": tx.to_dict()}), 200
+
+
+@recurring_bp.get("/annual-cost")
+@login_required
+def recurring_annual_cost():
+    items = RecurringPayment.query.filter_by(user_id=g.current_user.id, is_active=True).all()
+    multipliers = {"weekly": 52.0, "monthly": 12.0, "quarterly": 4.0, "yearly": 1.0}
+    by_category = {}
+    total_annual = 0.0
+
+    for rp in items:
+        annual = float(rp.amount) * multipliers.get(rp.frequency, 12.0)
+        total_annual += annual
+        by_category[rp.category] = by_category.get(rp.category, 0.0) + annual
+
+    breakdown = [
+        {
+            "category": cat,
+            "annual_cost": round(val, 2),
+            "monthly_equivalent": round(val / 12.0, 2),
+            "share_pct": round((val / total_annual) * 100, 1) if total_annual > 0 else 0.0,
+        }
+        for cat, val in sorted(by_category.items(), key=lambda x: x[1], reverse=True)
+    ]
+
+    return jsonify({
+        "active_count": len(items),
+        "total_annual_cost": round(total_annual, 2),
+        "monthly_equivalent": round(total_annual / 12.0, 2),
+        "by_category": breakdown,
+    }), 200
