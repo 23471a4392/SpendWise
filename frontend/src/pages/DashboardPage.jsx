@@ -22,24 +22,31 @@ import {
   PiggyBank,
   Plus,
   Scale,
+  SlidersHorizontal,
   TrendingDown,
   TrendingUp,
   Wallet,
 } from "lucide-react";
 import { apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
 import { CHART_COLORS, formatCurrency, formatDate } from "../utils/format";
 import StatCard from "../components/StatCard";
 import ChartTooltip from "../components/ChartTooltip";
+import Modal from "../components/Modal";
 import TransactionModal from "../components/TransactionModal";
 
 export default function DashboardPage() {
   const { user, refreshUnreadCount } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [widgets, setWidgets] = useState([]);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
 
   const currency = user?.currency || "USD";
   const dateFormat = user?.date_format || "YYYY-MM-DD";
@@ -47,8 +54,12 @@ export default function DashboardPage() {
   const loadDashboard = useCallback(async () => {
     try {
       setError("");
-      const res = await apiRequest("/dashboard");
+      const [res, layoutRes] = await Promise.all([
+        apiRequest("/dashboard"),
+        apiRequest("/settings/dashboard-layout").catch(() => ({ widgets: [] })),
+      ]);
       setData(res);
+      setWidgets(layoutRes.widgets || []);
       refreshUnreadCount();
     } catch (err) {
       setError(err.message || "Failed to load dashboard.");
@@ -56,6 +67,29 @@ export default function DashboardPage() {
       setLoading(false);
     }
   }, [refreshUnreadCount]);
+
+  const isWidgetVisible = (id) => {
+    const found = widgets.find((w) => w.id === id);
+    return found ? found.visible : true;
+  };
+
+  const handleToggleWidget = (id) => {
+    setWidgets((prev) => prev.map((w) => (w.id === id ? { ...w, visible: !w.visible } : w)));
+  };
+
+  const handleSaveLayout = async () => {
+    setSavingLayout(true);
+    try {
+      const res = await apiRequest("/settings/dashboard-layout", { method: "PUT", body: { widgets } });
+      setWidgets(res.widgets || widgets);
+      setCustomOpen(false);
+      showToast("Dashboard layout saved.");
+    } catch (err) {
+      showToast(err.message || "Failed to save layout.", "error");
+    } finally {
+      setSavingLayout(false);
+    }
+  };
 
   useEffect(() => {
     loadDashboard();
@@ -85,7 +119,10 @@ export default function DashboardPage() {
             Real-time metrics calculated directly from your database ledger.
           </p>
         </div>
-        <div style={{ display: "flex", gap: "10px" }}>
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setCustomOpen(true)}>
+            <SlidersHorizontal size={15} /> Customize
+          </button>
           <button type="button" className="btn btn-secondary" onClick={() => navigate("/analytics")}>
             View Full Analytics
           </button>
@@ -95,6 +132,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {isWidgetVisible("kpis") ? (
       <div className="grid-kpi">
         <StatCard
           title="Total Income"
@@ -132,7 +170,9 @@ export default function DashboardPage() {
           tone={kpis.monthly_budget_utilization_pct >= 90 ? "coral" : "gold"}
         />
       </div>
+      ) : null}
 
+      {isWidgetVisible("cashflow_charts") ? (
       <div className="grid-asymmetric" style={{ marginBottom: "18px" }}>
         <div className="card">
           <div className="card-header">
@@ -198,7 +238,9 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+      ) : null}
 
+      {isWidgetVisible("trend_chart") ? (
       <div className="card" style={{ marginBottom: "18px" }}>
         <div className="card-header">
           <h3 className="card-title">Monthly Net Savings & Cash Flow Trend</h3>
@@ -233,8 +275,10 @@ export default function DashboardPage() {
           </ResponsiveContainer>
         </div>
       </div>
+      ) : null}
 
       <div className="grid-3">
+        {isWidgetVisible("recent_transactions") ? (
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Recent Transactions</h3>
@@ -287,7 +331,9 @@ export default function DashboardPage() {
             <div className="empty-state">No recent transactions.</div>
           )}
         </div>
+        ) : null}
 
+        {isWidgetVisible("upcoming_payments") ? (
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Upcoming Payments</h3>
@@ -330,7 +376,9 @@ export default function DashboardPage() {
             <div className="empty-state">No payments due in the next 30 days.</div>
           )}
         </div>
+        ) : null}
 
+        {isWidgetVisible("savings_goals") ? (
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Savings Goal Progress</h3>
@@ -362,7 +410,36 @@ export default function DashboardPage() {
             <div className="empty-state">No savings goals created yet.</div>
           )}
         </div>
+        ) : null}
       </div>
+
+      <Modal open={customOpen} onClose={() => setCustomOpen(false)} title="Customize Dashboard Widgets" maxWidth={460}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "16px" }}>
+          {widgets.map((w) => (
+            <label
+              key={w.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                background: "var(--bg-elevated)",
+                cursor: "pointer",
+              }}
+            >
+              <span style={{ fontSize: "13.5px", fontWeight: 500 }}>{w.label}</span>
+              <input type="checkbox" checked={Boolean(w.visible)} onChange={() => handleToggleWidget(w.id)} />
+            </label>
+          ))}
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setCustomOpen(false)}>Cancel</button>
+          <button type="button" className="btn btn-primary" onClick={handleSaveLayout} disabled={savingLayout}>
+            {savingLayout ? "Saving..." : "Save Layout"}
+          </button>
+        </div>
+      </Modal>
 
       <TransactionModal open={modalOpen} onClose={() => setModalOpen(false)} onSaved={loadDashboard} />
     </div>
