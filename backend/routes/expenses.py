@@ -1,4 +1,5 @@
 from collections import defaultdict
+import calendar
 from datetime import date
 from flask import Blueprint, g, jsonify, request
 from models.finance import Transaction
@@ -83,4 +84,56 @@ def expense_summary():
         "daily_series": daily_series,
         "unusual_expenses": unusual,
         "recent_expenses": [t.to_dict() for t in month_expenses[:30]],
+    }), 200
+
+
+@expenses_bp.get("/burn-rate")
+@login_required
+def expense_burn_rate():
+    today = date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return jsonify({"error": "Invalid month or year parameter."}), 400
+    if not (1 <= month <= 12) or not (2000 <= year <= 2100):
+        return jsonify({"error": "Month must be 1-12 and year between 2000 and 2100."}), 400
+
+    days_in_month = calendar.monthrange(year, month)[1]
+    start_d = date(year, month, 1)
+    end_d = date(year, month, days_in_month)
+    elapsed_days = today.day if (year == today.year and month == today.month) else days_in_month
+
+    cur_txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.type == "expense",
+        Transaction.transaction_date >= start_d,
+        Transaction.transaction_date <= end_d,
+    ).all()
+    spent_so_far = sum(float(t.amount) for t in cur_txs)
+    daily_burn = spent_so_far / max(1, elapsed_days)
+    projected_total = daily_burn * days_in_month
+
+    prev_m = 12 if month == 1 else month - 1
+    prev_y = year - 1 if month == 1 else year
+    prev_days = calendar.monthrange(prev_y, prev_m)[1]
+    prev_txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.type == "expense",
+        Transaction.transaction_date >= date(prev_y, prev_m, 1),
+        Transaction.transaction_date <= date(prev_y, prev_m, prev_days),
+    ).all()
+    prev_total = sum(float(t.amount) for t in prev_txs)
+    vs_prev_pct = round(((projected_total - prev_total) / prev_total) * 100, 1) if prev_total > 0 else 0.0
+
+    return jsonify({
+        "month": month,
+        "year": year,
+        "days_in_month": days_in_month,
+        "elapsed_days": elapsed_days,
+        "spent_so_far": round(spent_so_far, 2),
+        "daily_burn_rate": round(daily_burn, 2),
+        "projected_month_end": round(projected_total, 2),
+        "previous_month_total": round(prev_total, 2),
+        "projected_vs_prev_pct": vs_prev_pct,
     }), 200
