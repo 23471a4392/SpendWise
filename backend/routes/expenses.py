@@ -1,5 +1,6 @@
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
+import math
 from flask import Blueprint, g, jsonify, request
 from models.finance import Transaction
 from services.forecast_service import detect_unusual_expenses
@@ -83,4 +84,62 @@ def expense_summary():
         "daily_series": daily_series,
         "unusual_expenses": unusual,
         "recent_expenses": [t.to_dict() for t in month_expenses[:30]],
+    }), 200
+
+
+@expenses_bp.get("/anomalies")
+@login_required
+def get_spending_anomalies():
+    try:
+        months = int(request.args.get("months", "3"))
+        z_thresh = float(request.args.get("z_threshold", "1.5"))
+    except ValueError:
+        return jsonify({"error": "Invalid months or z_threshold parameter."}), 400
+    if months < 1 or months > 24 or z_thresh <= 0:
+        return jsonify({"error": "months must be 1-24 and z_threshold must be positive."}), 400
+
+    cutoff = date.today() - timedelta(days=months * 31)
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.type == "expense",
+        Transaction.transaction_date >= cutoff,
+    ).all()
+
+    by_cat = defaultdict(list)
+    for t in txs:
+        by_cat[t.category].append(t)
+
+    anomalies = []
+    for cat, items in by_cat.items():
+        if len(items) < 3:
+            continue
+        amounts = [float(i.amount) for i in items]
+        mean = sum(amounts) / len(amounts)
+        variance = sum((a - mean) ** 2 for a in amounts) / len(amounts)
+        std = math.sqrt(variance)
+
+        for item in items:
+            amt = float(item.amount)
+            z_score = ((amt - mean) / std) if std > 0 else (amt / mean if mean > 0 else 0.0)
+            is_outlier = (std > 0 and z_score >= z_thresh) or (std == 0 and mean > 0 and amt >= 2.5 * mean)
+            if is_outlier:
+                anomalies.append({
+                    "transaction_id": item.id,
+                    "category": cat,
+                    "description": item.description or cat,
+                    "amount": round(amt, 2),
+                    "category_mean": round(mean, 2),
+                    "z_score": round(z_score, 2),
+                    "date": item.transaction_date.isoformat(),
+                })
+
+    anomalies.sort(key=lambda x: x["z_score"], reverse=True)
+    return jsonify({
+        "lookback_months": months,
+        "z_threshold": z_thresh,
+        "anomalies": anomalies,
+        "summary": {
+            "total_flagged": len(anomalies),
+            "flagged_amount": round(sum(a["amount"] for a in anomalies), 2),
+        },
     }), 200
