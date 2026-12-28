@@ -12,6 +12,7 @@ from models.finance import (
 )
 from models.system import Notification, AppSetting, AuditLog
 from models.investment import InvestmentHolding, InvestmentTransaction
+from models.fx import ExchangeRate, FxLedgerEntry
 
 __all__ = [
     "User",
@@ -31,5 +32,7 @@ __all__ = [
     "AuditLog",
     "InvestmentHolding",
     "InvestmentTransaction",
+    "ExchangeRate",
+    "FxLedgerEntry",
     "utcnow",
 ]
