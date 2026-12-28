@@ -1,9 +1,9 @@
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 import calendar
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import extract
-from models.finance import Loan, RecurringPayment, Transaction
+from models.finance import Loan, RecurringPayment, SavingsGoal, Transaction
 from utils.auth_decorators import login_required
 
 calendar_bp = Blueprint("calendar", __name__, url_prefix="/api/calendar")
@@ -97,4 +97,57 @@ def get_calendar_month():
         "days_in_month": days_in_month,
         "first_weekday": first_weekday,
         "days": days,
+    }), 200
+
+
+@calendar_bp.get("/agenda")
+@login_required
+def get_upcoming_agenda():
+    try:
+        days = int(request.args.get("days", "7"))
+    except ValueError:
+        return jsonify({"error": "days must be an integer."}), 400
+    if days < 1 or days > 90:
+        return jsonify({"error": "days must be between 1 and 90."}), 400
+
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    user_id = g.current_user.id
+
+    events = []
+    for rp in RecurringPayment.query.filter_by(user_id=user_id, is_active=True).all():
+        if rp.next_due_date and today <= rp.next_due_date <= horizon:
+            events.append({
+                "kind": "recurring_bill",
+                "title": rp.title,
+                "amount": round(float(rp.amount), 2),
+                "date": rp.next_due_date.isoformat(),
+                "days_until": (rp.next_due_date - today).days,
+            })
+
+    for loan in Loan.query.filter(Loan.user_id == user_id, Loan.status == "active", Loan.next_due_date.isnot(None)).all():
+        if today <= loan.next_due_date <= horizon:
+            events.append({
+                "kind": "loan_emi",
+                "title": f"{loan.name} EMI",
+                "amount": round(float(loan.emi_amount), 2),
+                "date": loan.next_due_date.isoformat(),
+                "days_until": (loan.next_due_date - today).days,
+            })
+
+    for goal in SavingsGoal.query.filter(SavingsGoal.user_id == user_id, SavingsGoal.status == "active", SavingsGoal.deadline.isnot(None)).all():
+        if today <= goal.deadline <= horizon:
+            events.append({
+                "kind": "goal_deadline",
+                "title": goal.title,
+                "amount": round(max(0.0, float(goal.target_amount) - float(goal.current_amount)), 2),
+                "date": goal.deadline.isoformat(),
+                "days_until": (goal.deadline - today).days,
+            })
+
+    events.sort(key=lambda e: e["date"])
+    return jsonify({
+        "window_days": days,
+        "event_count": len(events),
+        "events": events,
     }), 200
