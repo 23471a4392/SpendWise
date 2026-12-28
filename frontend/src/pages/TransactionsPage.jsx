@@ -34,6 +34,8 @@ export default function TransactionsPage() {
   const [modalOpen, setModalOpen] = useState(searchParams.get("new") === "1");
   const [editingTx, setEditingTx] = useState(null);
   const [receiptPreview, setReceiptPreview] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkCategory, setBulkCategory] = useState("");
 
   const currency = user?.currency || "USD";
   const dateFormat = user?.date_format || "YYYY-MM-DD";
@@ -58,6 +60,7 @@ export default function TransactionsPage() {
         apiRequest("/categories"),
       ]);
       setItems(txRes.items || []);
+      setSelectedIds([]);
       setTotal(txRes.total || 0);
       setPages(txRes.pages || 1);
       setSummary(txRes.summary || { filtered_income: 0, filtered_expense: 0, filtered_net: 0 });
@@ -101,6 +104,49 @@ export default function TransactionsPage() {
   };
 
   const uniqueCatNames = [...new Set(categories.map((c) => c.name))];
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === items.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(items.map((t) => t.id));
+    }
+  };
+
+  const handleBulkCategory = async () => {
+    if (!selectedIds.length || !bulkCategory) return;
+    try {
+      const res = await apiRequest("/transactions/bulk-update", {
+        method: "POST",
+        body: { ids: selectedIds, category: bulkCategory },
+      });
+      showToast(`Updated ${res.updated_count} transaction(s).`);
+      setBulkCategory("");
+      loadTransactions();
+    } catch (err) {
+      showToast(err.message || "Bulk update failed.", "error");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedIds.length) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected transaction(s)?`)) return;
+    try {
+      const res = await apiRequest("/transactions/bulk-delete", {
+        method: "POST",
+        body: { ids: selectedIds },
+      });
+      showToast(`Deleted ${res.deleted_count} transaction(s).`);
+      loadTransactions();
+      refreshUnreadCount();
+    } catch (err) {
+      showToast(err.message || "Bulk delete failed.", "error");
+    }
+  };
 
   return (
     <div>
@@ -261,10 +307,31 @@ export default function TransactionsPage() {
           </div>
         ) : (
           <>
+            {selectedIds.length > 0 ? (
+              <div className="alert-box" style={{ marginBottom: "14px", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+                <strong>{selectedIds.length} selected</strong>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                  <select className="form-control" style={{ width: 175 }} value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)}>
+                    <option value="">Move to category...</option>
+                    {uniqueCatNames.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={!bulkCategory} onClick={handleBulkCategory}>
+                    Apply Category
+                  </button>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={handleBulkDelete}>
+                    Delete Selected
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 32 }}>
+                      <input type="checkbox" checked={items.length > 0 && selectedIds.length === items.length} onChange={toggleSelectAll} aria-label="Select all transactions on page" />
+                    </th>
                     <th>Date</th>
                     <th>Type</th>
                     <th>Category</th>
@@ -278,6 +345,9 @@ export default function TransactionsPage() {
                 <tbody>
                   {items.map((tx) => (
                     <tr key={tx.id}>
+                      <td>
+                        <input type="checkbox" checked={selectedIds.includes(tx.id)} onChange={() => toggleSelect(tx.id)} aria-label={`Select transaction ${tx.id}`} />
+                      </td>
                       <td className="mono">{formatDate(tx.transaction_date, dateFormat)}</td>
                       <td>
                         <span className={`badge ${tx.type === "income" ? "badge-emerald" : "badge-coral"}`}>
