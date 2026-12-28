@@ -16,6 +16,7 @@ import {
   Repeat,
   Settings,
   ShieldCheck,
+  Sparkles,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -52,6 +53,7 @@ export default function Layout({ children }) {
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
         { to: "/investments", label: "Investments", icon: Landmark },
+        { to: "/health-score", label: "Health Score", icon: Sparkles },
       ],
     },
     {
