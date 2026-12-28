@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   Bell,
   BrainCircuit,
+  Building2,
   CalendarDays,
   CreditCard,
   Landmark,
@@ -52,6 +53,7 @@ export default function Layout({ children }) {
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
         { to: "/investments", label: "Investments", icon: Landmark },
+        { to: "/accounts", label: "Accounts & Wallets", icon: Building2 },
       ],
     },
     {
