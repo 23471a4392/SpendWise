@@ -130,3 +130,41 @@ def delete_budget(budget_id: int):
     db.session.delete(budget)
     db.session.commit()
     return jsonify({"message": "Budget deleted."}), 200
+
+
+@budgets_bp.get("/alerts")
+@login_required
+def get_budget_alerts_summary():
+    today = date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return jsonify({"error": "Invalid month or year parameter."}), 400
+
+    budgets = Budget.query.filter_by(user_id=g.current_user.id, month=month, year=year).all()
+    spending = get_month_category_spending(g.current_user.id, month, year)
+
+    warning_75 = []
+    critical_90 = []
+    exceeded_100 = []
+
+    for b in budgets:
+        info = b.to_dict(spent_amount=spending.get(b.category, 0.0))
+        pct = info["utilization_pct"]
+        if pct >= 100.0:
+            info["overage_amount"] = round(max(0.0, info["spent_amount"] - info["limit_amount"]), 2)
+            exceeded_100.append(info)
+        elif pct >= 90.0:
+            critical_90.append(info)
+        elif pct >= 75.0:
+            warning_75.append(info)
+
+    return jsonify({
+        "month": month,
+        "year": year,
+        "warning_75": warning_75,
+        "critical_90": critical_90,
+        "exceeded_100": exceeded_100,
+        "total_alerts": len(warning_75) + len(critical_90) + len(exceeded_100),
+    }), 200
