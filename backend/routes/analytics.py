@@ -203,3 +203,43 @@ def export_pdf():
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@analytics_bp.get("/savings-streak")
+@login_required
+def positive_savings_streak():
+    txs = (
+        Transaction.query.filter_by(user_id=g.current_user.id)
+        .order_by(Transaction.transaction_date.asc())
+        .all()
+    )
+    by_month = defaultdict(lambda: {"income": 0.0, "expense": 0.0})
+    for tx in txs:
+        by_month[tx.transaction_date.strftime("%Y-%m")][tx.type] += float(tx.amount)
+
+    ordered = sorted(by_month.keys())
+    longest = 0
+    running = 0
+    positive_months = 0
+    for ym in ordered:
+        net = by_month[ym]["income"] - by_month[ym]["expense"]
+        if net > 0:
+            running += 1
+            positive_months += 1
+            longest = max(longest, running)
+        else:
+            running = 0
+
+    current_streak = 0
+    for ym in reversed(ordered):
+        if by_month[ym]["income"] - by_month[ym]["expense"] > 0:
+            current_streak += 1
+        else:
+            break
+
+    return jsonify({
+        "months_tracked": len(ordered),
+        "positive_months": positive_months,
+        "current_streak": current_streak,
+        "longest_streak": longest,
+    }), 200
