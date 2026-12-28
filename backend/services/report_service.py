@@ -1,6 +1,7 @@
 import csv
 import io
 from datetime import date
+from xml.sax.saxutils import escape as xml_escape
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -33,6 +34,60 @@ def generate_transactions_csv(transactions: list, currency: str = "USD") -> str:
             tx.description or "",
         ])
     return output.getvalue()
+
+
+def generate_transactions_excel_xml(transactions: list, summary: dict, currency: str = "USD") -> str:
+    """Generate a two-sheet Excel 2003 XML (SpreadsheetML) workbook with zero extra dependencies."""
+    def _cell(val, data_type: str = "String", style: str | None = None) -> str:
+        s_attr = f' ss:StyleID="{style}"' if style else ""
+        return f'<Cell{s_attr}><Data ss:Type="{data_type}">{xml_escape(str(val))}</Data></Cell>'
+
+    summary_rows = [
+        ("Metric", f"Value ({currency})"),
+        ("Total Income", f"{float(summary.get('total_income', 0)):.2f}"),
+        ("Total Expenses", f"{float(summary.get('total_expense', 0)):.2f}"),
+        ("Net Savings", f"{float(summary.get('net_savings', 0)):.2f}"),
+        ("Savings Rate (%)", f"{float(summary.get('savings_rate', 0)):.1f}"),
+        ("Transaction Count", int(summary.get("transaction_count", len(transactions)))),
+    ]
+    summary_xml = "".join(
+        "<Row>"
+        + _cell(label, "String", "Header" if idx == 0 else None)
+        + _cell(val, "String" if idx == 0 else "Number", "Header" if idx == 0 else None)
+        + "</Row>"
+        for idx, (label, val) in enumerate(summary_rows)
+    )
+
+    tx_header = "".join(
+        _cell(h, "String", "Header")
+        for h in ["ID", "Date", "Type", "Category", "Subcategory", f"Amount ({currency})", "Payment Method", "Description"]
+    )
+    tx_rows_xml = [f"<Row>{tx_header}</Row>"]
+    for tx in transactions:
+        tx_rows_xml.append(
+            "<Row>"
+            + _cell(tx.id, "Number")
+            + _cell(tx.transaction_date.isoformat() if tx.transaction_date else "")
+            + _cell(tx.type.capitalize())
+            + _cell(tx.category)
+            + _cell(tx.subcategory or "")
+            + _cell(f"{float(tx.amount):.2f}", "Number")
+            + _cell(tx.payment_method)
+            + _cell(tx.description or "")
+            + "</Row>"
+        )
+
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<?mso-application progid="Excel.Sheet"?>\n'
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"'
+        ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n'
+        '<Styles><Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#F4F1EA"/>'
+        '<Interior ss:Color="#10B981" ss:Pattern="Solid"/></Style></Styles>\n'
+        f'<Worksheet ss:Name="Summary"><Table>{summary_xml}</Table></Worksheet>\n'
+        f'<Worksheet ss:Name="Transactions"><Table>{"".join(tx_rows_xml)}</Table></Worksheet>\n'
+        '</Workbook>\n'
+    )
 
 
 def generate_analytics_pdf(
