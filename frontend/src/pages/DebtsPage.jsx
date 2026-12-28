@@ -43,6 +43,8 @@ export default function DebtsPage() {
   const [payLoan, setPayLoan] = useState(null);
   const [payForm, setPayForm] = useState({ amount: "", payment_date: todayISO(), record_expense: true, note: "" });
   const [submitting, setSubmitting] = useState(false);
+  const [extraMonthly, setExtraMonthly] = useState("150");
+  const [payoffPlan, setPayoffPlan] = useState(null);
 
   const currency = user?.currency || "USD";
   const dateFormat = user?.date_format || "YYYY-MM-DD";
@@ -50,9 +52,13 @@ export default function DebtsPage() {
   const loadDebts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest("/debts");
+      const [res, planRes] = await Promise.all([
+        apiRequest("/debts"),
+        apiRequest(`/debts/payoff-plan?extra_monthly=${encodeURIComponent(extraMonthly || 0)}`).catch(() => null),
+      ]);
       setLoans(res.loans || []);
       setSummary(res.summary || {});
+      setPayoffPlan(planRes);
     } catch (err) {
       showToast(err.message || "Failed to load debt records.", "error");
     } finally {
@@ -274,6 +280,60 @@ export default function DebtsPage() {
           ))}
         </div>
       )}
+
+      {payoffPlan && payoffPlan.active_loans_count > 0 ? (
+        <div className="card" style={{ marginTop: "18px" }}>
+          <div className="card-header" style={{ flexWrap: "wrap", gap: "10px" }}>
+            <div>
+              <h3 className="card-title">Debt Payoff Strategy (Avalanche vs Snowball)</h3>
+              <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: 0 }}>
+                Simulate extra monthly payments to minimize total interest or clear small balances faster.
+              </p>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <label className="form-label" style={{ margin: 0 }}>Extra/mo</label>
+              <input
+                type="number"
+                min="0"
+                step="25"
+                className="form-control mono"
+                style={{ width: 110 }}
+                value={extraMonthly}
+                onChange={(e) => setExtraMonthly(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => apiRequest(`/debts/payoff-plan?extra_monthly=${encodeURIComponent(extraMonthly || 0)}`).then(setPayoffPlan)}
+              >
+                Recalculate
+              </button>
+            </div>
+          </div>
+          <div className="grid-2">
+            <div className="card" style={{ padding: "14px", border: "1px solid rgba(16, 185, 129, 0.3)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+                <strong>Avalanche (Highest APR First)</strong>
+                <span className="badge badge-emerald">Saves {formatCurrency(payoffPlan.avalanche_interest_savings, currency)}</span>
+              </div>
+              <div style={{ fontSize: "13px" }}>
+                Debt-free in <strong className="mono">{payoffPlan.avalanche.months} mo</strong> · Total interest:{" "}
+                <strong className="mono">{formatCurrency(payoffPlan.avalanche.total_interest, currency)}</strong>
+              </div>
+            </div>
+            <div className="card" style={{ padding: "14px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+                <strong>Snowball (Smallest Balance First)</strong>
+                <span className="badge badge-gold">Quick Wins</span>
+              </div>
+              <div style={{ fontSize: "13px" }}>
+                Debt-free in <strong className="mono">{payoffPlan.snowball.months} mo</strong> · Total interest:{" "}
+                <strong className="mono">{formatCurrency(payoffPlan.snowball.total_interest, currency)}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? "Edit Loan" : "Add Loan / Debt"}>
         <form onSubmit={handleSave} className="form-grid">
