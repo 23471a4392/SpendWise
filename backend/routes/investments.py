@@ -259,3 +259,24 @@ def record_trade(holding_id: int):
     db.session.add(tx)
     db.session.commit()
     return jsonify({"holding": holding.to_dict(include_trades=True), "trade": tx.to_dict()}), 201
+
+
+@investments_bp.get("/movers")
+@login_required
+def get_portfolio_movers():
+    holdings = InvestmentHolding.query.filter_by(user_id=g.current_user.id).all()
+    items = [h.to_dict() for h in holdings]
+    gainers = sorted(
+        [i for i in items if i["unrealized_gain_loss"] > 0],
+        key=lambda x: x["unrealized_gain_loss_pct"],
+        reverse=True,
+    )
+    losers = sorted(
+        [i for i in items if i["unrealized_gain_loss"] < 0],
+        key=lambda x: x["unrealized_gain_loss_pct"],
+    )
+    return jsonify({
+        "holdings_count": len(items),
+        "top_gainers": gainers[:5],
+        "top_losers": losers[:5],
+    }), 200
