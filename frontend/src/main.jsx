@@ -4,9 +4,12 @@ import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/components.css";
 import App from "./App";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );
