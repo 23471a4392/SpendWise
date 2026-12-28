@@ -299,3 +299,44 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.get("/monthly-summary")
+@login_required
+def monthly_transaction_summary():
+    from datetime import date
+
+    try:
+        year = int(request.args.get("year", date.today().year))
+    except ValueError:
+        return jsonify({"error": "Invalid year parameter."}), 400
+    if not (2000 <= year <= 2100):
+        return jsonify({"error": "Year must be between 2000 and 2100."}), 400
+
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.transaction_date >= date(year, 1, 1),
+        Transaction.transaction_date <= date(year, 12, 31),
+    ).all()
+
+    months = [
+        {"month": m, "label": date(year, m, 1).strftime("%b"), "income": 0.0, "expense": 0.0, "count": 0}
+        for m in range(1, 13)
+    ]
+    for tx in txs:
+        slot = months[tx.transaction_date.month - 1]
+        slot[tx.type] += float(tx.amount)
+        slot["count"] += 1
+
+    for slot in months:
+        slot["income"] = round(slot["income"], 2)
+        slot["expense"] = round(slot["expense"], 2)
+        slot["net"] = round(slot["income"] - slot["expense"], 2)
+
+    return jsonify({
+        "year": year,
+        "annual_income": round(sum(m["income"] for m in months), 2),
+        "annual_expense": round(sum(m["expense"] for m in months), 2),
+        "annual_net": round(sum(m["net"] for m in months), 2),
+        "months": months,
+    }), 200
