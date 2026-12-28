@@ -259,3 +259,43 @@ def record_trade(holding_id: int):
     db.session.add(tx)
     db.session.commit()
     return jsonify({"holding": holding.to_dict(include_trades=True), "trade": tx.to_dict()}), 201
+
+
+@investments_bp.get("/dividends")
+@login_required
+def get_dividend_analytics():
+    user_id = g.current_user.id
+    holdings = {h.id: h for h in InvestmentHolding.query.filter_by(user_id=user_id).all()}
+    divs = (
+        InvestmentTransaction.query.filter_by(user_id=user_id, action="dividend")
+        .order_by(InvestmentTransaction.trade_date.desc())
+        .all()
+    )
+
+    by_symbol = defaultdict(float)
+    by_month = defaultdict(float)
+    total_div = 0.0
+    for d in divs:
+        amt = float(d.total_amount)
+        total_div += amt
+        h = holdings.get(d.holding_id)
+        sym = h.symbol if h else f"Holding#{d.holding_id}"
+        by_symbol[sym] += amt
+        by_month[d.trade_date.strftime("%Y-%m")] += amt
+
+    total_cost = sum(float(h.quantity) * float(h.avg_cost_price) for h in holdings.values())
+    yield_on_cost = round((total_div / total_cost) * 100, 2) if total_cost > 0 else 0.0
+
+    return jsonify({
+        "total_dividends": round(total_div, 2),
+        "payout_count": len(divs),
+        "yield_on_cost_pct": yield_on_cost,
+        "by_symbol": [
+            {"symbol": s, "amount": round(v, 2)}
+            for s, v in sorted(by_symbol.items(), key=lambda x: x[1], reverse=True)
+        ],
+        "by_month": [
+            {"month": m, "amount": round(v, 2)}
+            for m, v in sorted(by_month.items())
+        ],
+    }), 200
