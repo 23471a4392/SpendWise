@@ -164,3 +164,51 @@ def delete_income_source(source_id: int):
     db.session.delete(src)
     db.session.commit()
     return jsonify({"message": "Income source deleted."}), 200
+
+
+@income_bp.get("/comparison")
+@login_required
+def income_yoy_comparison():
+    today = date.today()
+    cur_year = today.year
+    prev_year = cur_year - 1
+
+    txs = Transaction.query.filter_by(user_id=g.current_user.id, type="income").all()
+    cur_ytd = defaultdict(float)
+    prev_ytd = defaultdict(float)
+
+    for tx in txs:
+        if tx.transaction_date.year == cur_year and tx.transaction_date <= today:
+            cur_ytd[tx.category] += float(tx.amount)
+        elif tx.transaction_date.year == prev_year and (
+            tx.transaction_date.month < today.month
+            or (tx.transaction_date.month == today.month and tx.transaction_date.day <= today.day)
+        ):
+            prev_ytd[tx.category] += float(tx.amount)
+
+    all_cats = sorted(set(cur_ytd.keys()) | set(prev_ytd.keys()))
+    by_category = []
+    for cat in all_cats:
+        c_val = round(cur_ytd.get(cat, 0.0), 2)
+        p_val = round(prev_ytd.get(cat, 0.0), 2)
+        growth = round(((c_val - p_val) / p_val) * 100, 1) if p_val > 0 else (100.0 if c_val > 0 else 0.0)
+        by_category.append({
+            "category": cat,
+            "current_ytd": c_val,
+            "previous_ytd": p_val,
+            "diff": round(c_val - p_val, 2),
+            "growth_pct": growth,
+        })
+
+    total_cur = round(sum(cur_ytd.values()), 2)
+    total_prev = round(sum(prev_ytd.values()), 2)
+    total_growth = round(((total_cur - total_prev) / total_prev) * 100, 1) if total_prev > 0 else (100.0 if total_cur > 0 else 0.0)
+
+    return jsonify({
+        "current_year": cur_year,
+        "previous_year": prev_year,
+        "current_ytd_total": total_cur,
+        "previous_ytd_total": total_prev,
+        "yoy_growth_pct": total_growth,
+        "by_category": by_category,
+    }), 200
