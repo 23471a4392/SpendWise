@@ -185,3 +185,34 @@ def contribute_goal(goal_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"goal": _serialize_goal(goal)}), 201
+
+
+@goals_bp.get("/priorities")
+@login_required
+def get_goal_priorities():
+    today = date.today()
+    goals = SavingsGoal.query.filter_by(user_id=g.current_user.id, status="active").all()
+    ranked = []
+    for goal in goals:
+        remaining = round(max(0.0, float(goal.target_amount) - float(goal.current_amount)), 2)
+        if goal.deadline:
+            days_left = (goal.deadline - today).days
+            urgency = "urgent" if days_left <= 30 else ("upcoming" if days_left <= 90 else "flexible")
+            required_monthly = round(remaining / max(1.0, days_left / 30.4375), 2) if days_left > 0 else remaining
+        else:
+            days_left = None
+            urgency = "flexible"
+            required_monthly = None
+        ranked.append({
+            "id": goal.id,
+            "title": goal.title,
+            "remaining_amount": remaining,
+            "deadline": goal.deadline.isoformat() if goal.deadline else None,
+            "days_remaining": days_left,
+            "urgency": urgency,
+            "required_monthly": required_monthly,
+        })
+
+    urgency_rank = {"urgent": 0, "upcoming": 1, "flexible": 2}
+    ranked.sort(key=lambda x: (urgency_rank[x["urgency"]], x["days_remaining"] if x["days_remaining"] is not None else 99999, -x["remaining_amount"]))
+    return jsonify({"goals": ranked, "active_count": len(ranked)}), 200
