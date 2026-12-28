@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   TrendingDown,
   TrendingUp,
+  Upload,
   Wallet,
   X,
 } from "lucide-react";
@@ -39,6 +40,7 @@ export default function Layout({ children }) {
       items: [
         { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
         { to: "/transactions", label: "Transactions", icon: ArrowLeftRight },
+        { to: "/import", label: "Bank Import", icon: Upload },
         { to: "/income", label: "Income", icon: TrendingUp },
         { to: "/expenses", label: "Expenses", icon: TrendingDown },
       ],
