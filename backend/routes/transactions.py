@@ -299,3 +299,42 @@ def get_receipt(tx_id: int):
         as_attachment=False,
         download_name=tx.receipt_original_name or tx.receipt_filename,
     )
+
+
+@transactions_bp.get("/export/json")
+@login_required
+def export_transactions_json():
+    import json
+    from flask import Response
+
+    query = Transaction.query.filter_by(user_id=g.current_user.id)
+    tx_type = request.args.get("type", "").strip().lower()
+    if tx_type in ("income", "expense"):
+        query = query.filter(Transaction.type == tx_type)
+    category = request.args.get("category", "").strip()
+    if category:
+        query = query.filter(Transaction.category == category)
+    start_raw = request.args.get("start_date", "").strip()
+    if start_raw:
+        ok, sd = parse_iso_date(start_raw, "Start date")
+        if not ok:
+            return jsonify({"error": sd}), 400
+        query = query.filter(Transaction.transaction_date >= sd)
+    end_raw = request.args.get("end_date", "").strip()
+    if end_raw:
+        ok, ed = parse_iso_date(end_raw, "End date")
+        if not ok:
+            return jsonify({"error": ed}), 400
+        query = query.filter(Transaction.transaction_date <= ed)
+
+    txs = query.order_by(Transaction.transaction_date.desc(), Transaction.id.desc()).all()
+    payload = {
+        "currency": g.current_user.currency,
+        "count": len(txs),
+        "transactions": [t.to_dict() for t in txs],
+    }
+    return Response(
+        json.dumps(payload, indent=2),
+        mimetype="application/json",
+        headers={"Content-Disposition": "attachment; filename=spendwise_transactions.json"},
+    )
