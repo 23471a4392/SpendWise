@@ -84,3 +84,38 @@ def expense_summary():
         "unusual_expenses": unusual,
         "recent_expenses": [t.to_dict() for t in month_expenses[:30]],
     }), 200
+
+
+@expenses_bp.get("/top-payees")
+@login_required
+def top_expense_payees():
+    try:
+        limit = int(request.args.get("limit", "10"))
+    except ValueError:
+        return jsonify({"error": "limit must be an integer."}), 400
+    limit = max(1, min(50, limit))
+
+    txs = Transaction.query.filter_by(user_id=g.current_user.id, type="expense").all()
+    buckets = defaultdict(lambda: {"label": "", "total": 0.0, "count": 0, "categories": set()})
+    for tx in txs:
+        raw = (tx.description or tx.category).strip()
+        key = raw.lower()
+        if not buckets[key]["label"]:
+            buckets[key]["label"] = raw
+        buckets[key]["total"] += float(tx.amount)
+        buckets[key]["count"] += 1
+        buckets[key]["categories"].add(tx.category)
+
+    ranked = []
+    for info in sorted(buckets.values(), key=lambda x: x["total"], reverse=True)[:limit]:
+        tot = round(info["total"], 2)
+        cnt = info["count"]
+        ranked.append({
+            "payee": info["label"],
+            "total_spent": tot,
+            "transaction_count": cnt,
+            "average_charge": round(tot / cnt, 2) if cnt > 0 else 0.0,
+            "categories": sorted(info["categories"]),
+        })
+
+    return jsonify({"payees": ranked, "count": len(ranked)}), 200
