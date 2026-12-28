@@ -52,6 +52,7 @@ export default function Layout({ children }) {
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
         { to: "/investments", label: "Investments", icon: Landmark },
+        { to: "/net-worth", label: "Net Worth Timeline", icon: TrendingUp },
       ],
     },
     {
