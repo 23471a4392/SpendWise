@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from flask import Blueprint, g, jsonify, request
 from extensions import db
 from models.finance import RecurringPayment, Transaction
@@ -212,3 +212,45 @@ def mark_recurring_paid(rp_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"item": _serialize_recurring(rp), "transaction": tx.to_dict()}), 200
+
+
+@recurring_bp.get("/upcoming")
+@login_required
+def list_upcoming_obligations():
+    try:
+        days = int(request.args.get("days", "30"))
+    except ValueError:
+        return jsonify({"error": "days must be an integer."}), 400
+    if days < 1 or days > 180:
+        return jsonify({"error": "days must be between 1 and 180."}), 400
+
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    items = RecurringPayment.query.filter_by(user_id=g.current_user.id, is_active=True).all()
+
+    occurrences = []
+    for rp in items:
+        due = rp.next_due_date
+        guard = 0
+        while due and due <= horizon and guard < 60:
+            guard += 1
+            if due >= today:
+                occurrences.append({
+                    "recurring_id": rp.id,
+                    "title": rp.title,
+                    "category": rp.category,
+                    "frequency": rp.frequency,
+                    "amount": round(float(rp.amount), 2),
+                    "due_date": due.isoformat(),
+                    "days_until": (due - today).days,
+                })
+            due = advance_due_date(due, rp.frequency)
+
+    occurrences.sort(key=lambda x: x["due_date"])
+    total_due = round(sum(o["amount"] for o in occurrences), 2)
+    return jsonify({
+        "window_days": days,
+        "occurrence_count": len(occurrences),
+        "total_obligation": total_due,
+        "occurrences": occurrences,
+    }), 200
