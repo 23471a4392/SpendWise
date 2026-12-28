@@ -203,3 +203,40 @@ def export_pdf():
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@analytics_bp.get("/quarterly")
+@login_required
+def quarterly_financial_rollup():
+    try:
+        year = int(request.args.get("year", date.today().year))
+    except ValueError:
+        return jsonify({"error": "Invalid year parameter."}), 400
+    if not (2000 <= year <= 2100):
+        return jsonify({"error": "Year must be between 2000 and 2100."}), 400
+
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.transaction_date >= date(year, 1, 1),
+        Transaction.transaction_date <= date(year, 12, 31),
+    ).all()
+
+    quarters = [
+        {"quarter": f"Q{q}", "income": 0.0, "expense": 0.0, "count": 0}
+        for q in range(1, 5)
+    ]
+    for tx in txs:
+        idx = (tx.transaction_date.month - 1) // 3
+        quarters[idx][tx.type] += float(tx.amount)
+        quarters[idx]["count"] += 1
+
+    for slot in quarters:
+        inc = round(slot["income"], 2)
+        exp = round(slot["expense"], 2)
+        net = round(inc - exp, 2)
+        slot["income"] = inc
+        slot["expense"] = exp
+        slot["net_savings"] = net
+        slot["savings_rate_pct"] = round((net / inc) * 100, 1) if inc > 0 else 0.0
+
+    return jsonify({"year": year, "quarters": quarters}), 200
