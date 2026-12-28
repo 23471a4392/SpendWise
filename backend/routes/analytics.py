@@ -203,3 +203,101 @@ def export_pdf():
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+def _summarize_period(user_id: int, start_d: date, end_d: date) -> dict:
+    txs = Transaction.query.filter(
+        Transaction.user_id == user_id,
+        Transaction.transaction_date >= start_d,
+        Transaction.transaction_date <= end_d,
+    ).all()
+    income = round(sum(float(t.amount) for t in txs if t.type == "income"), 2)
+    expense = round(sum(float(t.amount) for t in txs if t.type == "expense"), 2)
+    net = round(income - expense, 2)
+    savings_rate = round((net / income) * 100, 1) if income > 0 else 0.0
+    categories = defaultdict(float)
+    for t in txs:
+        if t.type == "expense":
+            categories[t.category] += float(t.amount)
+    return {
+        "start_date": start_d.isoformat(),
+        "end_date": end_d.isoformat(),
+        "income": income,
+        "expense": expense,
+        "net_savings": net,
+        "savings_rate": savings_rate,
+        "transaction_count": len(txs),
+        "categories": {k: round(v, 2) for k, v in categories.items()},
+    }
+
+
+@analytics_bp.get("/compare")
+@login_required
+def compare_periods():
+    today = date.today()
+    cur_start = today.replace(day=1)
+    prev_end = cur_start - timedelta(days=1)
+    prev_start = prev_end.replace(day=1)
+
+    def _parse_or_default(param_name: str, default_val: date):
+        raw = request.args.get(param_name, "").strip()
+        if not raw:
+            return default_val, None
+        ok, parsed = parse_iso_date(raw, param_name)
+        if not ok:
+            return None, parsed
+        return parsed, None
+
+    a_start, err = _parse_or_default("period_a_start", cur_start)
+    if err:
+        return jsonify({"error": err}), 400
+    a_end, err = _parse_or_default("period_a_end", today)
+    if err:
+        return jsonify({"error": err}), 400
+    b_start, err = _parse_or_default("period_b_start", prev_start)
+    if err:
+        return jsonify({"error": err}), 400
+    b_end, err = _parse_or_default("period_b_end", prev_end)
+    if err:
+        return jsonify({"error": err}), 400
+
+    if a_start > a_end or b_start > b_end:
+        return jsonify({"error": "Start date must be on or before end date for both periods."}), 400
+
+    period_a = _summarize_period(g.current_user.id, a_start, a_end)
+    period_b = _summarize_period(g.current_user.id, b_start, b_end)
+
+    def _pct_delta(curr: float, prev: float) -> float:
+        if prev > 0:
+            return round(((curr - prev) / prev) * 100, 1)
+        return 100.0 if curr > 0 else 0.0
+
+    deltas = {
+        "income_diff": round(period_a["income"] - period_b["income"], 2),
+        "income_pct": _pct_delta(period_a["income"], period_b["income"]),
+        "expense_diff": round(period_a["expense"] - period_b["expense"], 2),
+        "expense_pct": _pct_delta(period_a["expense"], period_b["expense"]),
+        "net_savings_diff": round(period_a["net_savings"] - period_b["net_savings"], 2),
+        "savings_rate_diff": round(period_a["savings_rate"] - period_b["savings_rate"], 1),
+    }
+
+    all_cats = sorted(set(period_a["categories"].keys()) | set(period_b["categories"].keys()))
+    category_breakdown = []
+    for cat in all_cats:
+        val_a = period_a["categories"].get(cat, 0.0)
+        val_b = period_b["categories"].get(cat, 0.0)
+        category_breakdown.append({
+            "category": cat,
+            "period_a": val_a,
+            "period_b": val_b,
+            "diff": round(val_a - val_b, 2),
+            "change_pct": _pct_delta(val_a, val_b),
+        })
+    category_breakdown.sort(key=lambda r: abs(r["diff"]), reverse=True)
+
+    return jsonify({
+        "period_a": period_a,
+        "period_b": period_b,
+        "deltas": deltas,
+        "category_breakdown": category_breakdown,
+    }), 200
