@@ -22,6 +22,7 @@ import NotificationsPage from "./pages/NotificationsPage";
 import SettingsPage from "./pages/SettingsPage";
 import AdminPage from "./pages/AdminPage";
 import InvestmentsPage from "./pages/InvestmentsPage";
+import InsightsPage from "./pages/InsightsPage";
 
 export default function App() {
   return (
@@ -39,6 +40,7 @@ export default function App() {
             <Route path="/expenses" element={<ProtectedRoute><ExpensesPage /></ProtectedRoute>} />
             <Route path="/budgets" element={<ProtectedRoute><BudgetsPage /></ProtectedRoute>} />
             <Route path="/predictions" element={<ProtectedRoute><PredictionsPage /></ProtectedRoute>} />
+            <Route path="/insights" element={<ProtectedRoute><InsightsPage /></ProtectedRoute>} />
             <Route path="/goals" element={<ProtectedRoute><GoalsPage /></ProtectedRoute>} />
             <Route path="/recurring" element={<ProtectedRoute><RecurringPage /></ProtectedRoute>} />
             <Route path="/debts" element={<ProtectedRoute><DebtsPage /></ProtectedRoute>} />
