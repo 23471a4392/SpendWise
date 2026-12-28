@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -14,6 +14,7 @@ import {
   PieChart,
   PiggyBank,
   Repeat,
+  Search,
   Settings,
   ShieldCheck,
   TrendingDown,
@@ -22,11 +23,24 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import GlobalSearchModal from "./GlobalSearchModal";
 
 export default function Layout({ children }) {
   const { user, unreadCount, platformNotice, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const handleLogout = async () => {
     await logout();
@@ -198,6 +212,16 @@ export default function Layout({ children }) {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Global search"
+            >
+              <Search size={14} color="var(--accent-emerald)" />
+              <span>Search</span>
+              <span className="badge badge-muted">Ctrl+K</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
               onClick={() => navigate("/notifications")}
             >
               <Bell size={15} color="var(--accent-gold)" />
@@ -225,6 +249,7 @@ export default function Layout({ children }) {
 
         <main className="page-container">{children}</main>
       </div>
+      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );
 }
