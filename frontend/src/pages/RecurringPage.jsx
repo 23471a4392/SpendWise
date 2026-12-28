@@ -26,6 +26,7 @@ export default function RecurringPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [processingDue, setProcessingDue] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
@@ -134,6 +135,20 @@ export default function RecurringPage() {
     }
   };
 
+  const handleProcessDue = async () => {
+    setProcessingDue(true);
+    try {
+      const res = await apiRequest("/recurring/process-due", { method: "POST", body: {} });
+      showToast(`Processed ${res.processed_count} due recurring bill(s).`);
+      loadRecurring();
+      refreshUnreadCount();
+    } catch (err) {
+      showToast(err.message || "Failed to process due bills.", "error");
+    } finally {
+      setProcessingDue(false);
+    }
+  };
+
   const handleDelete = async (rp) => {
     if (!window.confirm(`Delete recurring payment "${rp.title}"?`)) return;
     try {
@@ -154,9 +169,14 @@ export default function RecurringPage() {
             Manage rent, utilities, subscriptions, and loan payments with automated reminders.
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => openModal()}>
-          <Plus size={16} /> Schedule Recurring Bill
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-gold" onClick={handleProcessDue} disabled={processingDue}>
+            <CheckCircle2 size={16} /> {processingDue ? "Processing..." : "Process Due Bills"}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => openModal()}>
+            <Plus size={16} /> Schedule Recurring Bill
+          </button>
+        </div>
       </div>
 
       <div className="grid-kpi">
