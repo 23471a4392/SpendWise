@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   TrendingDown,
   TrendingUp,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -52,6 +53,7 @@ export default function Layout({ children }) {
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
         { to: "/investments", label: "Investments", icon: Landmark },
+        { to: "/splits", label: "Split Bills", icon: Users },
       ],
     },
     {
