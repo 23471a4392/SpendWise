@@ -230,3 +230,46 @@ def record_loan_payment(loan_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"loan": loan.to_dict(include_payments=True), "payment": payment.to_dict()}), 201
+
+
+@debts_bp.get("/upcoming-emis")
+@login_required
+def list_upcoming_emis():
+    from datetime import timedelta
+
+    try:
+        days = int(request.args.get("days", "30"))
+    except ValueError:
+        return jsonify({"error": "days must be an integer."}), 400
+    if days < 1 or days > 180:
+        return jsonify({"error": "days must be between 1 and 180."}), 400
+
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    loans = (
+        Loan.query.filter(
+            Loan.user_id == g.current_user.id,
+            Loan.status == "active",
+            Loan.next_due_date.isnot(None),
+            Loan.next_due_date <= horizon,
+        )
+        .order_by(Loan.next_due_date.asc())
+        .all()
+    )
+    items = [
+        {
+            "loan_id": l.id,
+            "name": l.name,
+            "lender": l.lender or "",
+            "emi_amount": round(float(l.emi_amount), 2),
+            "due_date": l.next_due_date.isoformat(),
+            "days_until": (l.next_due_date - today).days,
+        }
+        for l in loans
+    ]
+    return jsonify({
+        "window_days": days,
+        "count": len(items),
+        "total_emi_due": round(sum(i["emi_amount"] for i in items), 2),
+        "emis": items,
+    }), 200
