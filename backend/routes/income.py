@@ -164,3 +164,14 @@ def delete_income_source(source_id: int):
     db.session.delete(src)
     db.session.commit()
     return jsonify({"message": "Income source deleted."}), 200
+
+
+@income_bp.post("/sources/<int:source_id>/toggle")
+@login_required
+def toggle_income_source_status(source_id: int):
+    src = IncomeSource.query.filter_by(id=source_id, user_id=g.current_user.id).first()
+    if not src:
+        return jsonify({"error": "Income source not found."}), 404
+    src.is_active = not bool(src.is_active)
+    db.session.commit()
+    return jsonify({"source": src.to_dict(), "status": "active" if src.is_active else "inactive"}), 200
