@@ -181,3 +181,59 @@ def get_dashboard():
         "upcoming_payments": upcoming_payments[:8],
         "savings_goals": [goal.to_dict() for goal in goals[:5]],
     }), 200
+
+
+@dashboard_bp.get("/savings-trend")
+@login_required
+def get_savings_rate_trend():
+    from flask import request
+
+    try:
+        months = int(request.args.get("months", "6"))
+    except ValueError:
+        return jsonify({"error": "months must be an integer."}), 400
+    if months < 1 or months > 24:
+        return jsonify({"error": "months must be between 1 and 24."}), 400
+
+    today = date.today()
+    start_m = add_months(today.replace(day=1), -(months - 1))
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.transaction_date >= start_m,
+    ).all()
+
+    buckets = {}
+    for i in range(months):
+        m_dt = add_months(start_m, i)
+        ym = m_dt.strftime("%Y-%m")
+        buckets[ym] = {"month": ym, "label": m_dt.strftime("%b %Y"), "income": 0.0, "expense": 0.0}
+
+    for tx in txs:
+        ym = tx.transaction_date.strftime("%Y-%m")
+        if ym in buckets:
+            buckets[ym][tx.type] += float(tx.amount)
+
+    series = []
+    for ym in sorted(buckets.keys()):
+        inc = round(buckets[ym]["income"], 2)
+        exp = round(buckets[ym]["expense"], 2)
+        net = round(inc - exp, 2)
+        sav_rate = round((net / inc) * 100, 1) if inc > 0 else 0.0
+        exp_ratio = round((exp / inc) * 100, 1) if inc > 0 else 0.0
+        series.append({
+            "month": ym,
+            "label": buckets[ym]["label"],
+            "income": inc,
+            "expense": exp,
+            "net_savings": net,
+            "savings_rate_pct": sav_rate,
+            "expense_ratio_pct": exp_ratio,
+        })
+
+    active_months = [s for s in series if s["income"] > 0]
+    avg_rate = round(sum(s["savings_rate_pct"] for s in active_months) / len(active_months), 1) if active_months else 0.0
+    return jsonify({
+        "months": months,
+        "average_savings_rate_pct": avg_rate,
+        "series": series,
+    }), 200
