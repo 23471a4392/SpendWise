@@ -203,3 +203,121 @@ def export_pdf():
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+def _run_custom_report_query(user, data: dict):
+    query = Transaction.query.filter(Transaction.user_id == user.id)
+
+    tx_type = str(data.get("type", "")).strip().lower()
+    if tx_type in ("income", "expense"):
+        query = query.filter(Transaction.type == tx_type)
+
+    categories = data.get("categories") or []
+    if isinstance(categories, list) and categories:
+        cleaned_cats = [str(c).strip() for c in categories if str(c).strip()]
+        if cleaned_cats:
+            query = query.filter(Transaction.category.in_(cleaned_cats))
+
+    methods = data.get("payment_methods") or []
+    if isinstance(methods, list) and methods:
+        cleaned_methods = [str(m).strip() for m in methods if str(m).strip()]
+        if cleaned_methods:
+            query = query.filter(Transaction.payment_method.in_(cleaned_methods))
+
+    if data.get("start_date"):
+        ok_s, sd = parse_iso_date(data["start_date"], "Start date")
+        if not ok_s:
+            return None, None, sd
+        query = query.filter(Transaction.transaction_date >= sd)
+
+    if data.get("end_date"):
+        ok_e, ed = parse_iso_date(data["end_date"], "End date")
+        if not ok_e:
+            return None, None, ed
+        query = query.filter(Transaction.transaction_date <= ed)
+
+    if data.get("min_amount") not in (None, ""):
+        try:
+            query = query.filter(Transaction.amount >= float(data["min_amount"]))
+        except (TypeError, ValueError):
+            return None, None, "Minimum amount must be a valid number."
+
+    if data.get("max_amount") not in (None, ""):
+        try:
+            query = query.filter(Transaction.amount <= float(data["max_amount"]))
+        except (TypeError, ValueError):
+            return None, None, "Maximum amount must be a valid number."
+
+    txs = query.order_by(Transaction.transaction_date.desc(), Transaction.id.desc()).all()
+    total_income = round(sum(float(t.amount) for t in txs if t.type == "income"), 2)
+    total_expense = round(sum(float(t.amount) for t in txs if t.type == "expense"), 2)
+    net = round(total_income - total_expense, 2)
+    savings_rate = round((net / total_income) * 100, 1) if total_income > 0 else 0.0
+
+    cat_totals = defaultdict(float)
+    for t in txs:
+        if t.type == "expense":
+            cat_totals[t.category] += float(t.amount)
+    category_rows = [
+        {
+            "category": k,
+            "amount": round(v, 2),
+            "share_pct": round((v / total_expense) * 100, 1) if total_expense > 0 else 0.0,
+        }
+        for k, v in sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)
+    ]
+
+    summary = {
+        "total_income": total_income,
+        "total_expense": total_expense,
+        "net_savings": net,
+        "savings_rate": savings_rate,
+        "transaction_count": len(txs),
+    }
+    return {"summary": summary, "category_rows": category_rows, "transactions": [t.to_dict() for t in txs]}, txs, None
+
+
+@analytics_bp.post("/custom-report")
+@login_required
+def build_custom_report():
+    data = request.get_json(silent=True) or {}
+    payload, _, err = _run_custom_report_query(g.current_user, data)
+    if err:
+        return jsonify({"error": err}), 400
+    return jsonify(payload), 200
+
+
+@analytics_bp.post("/custom-report/export/<fmt>")
+@login_required
+def export_custom_report(fmt: str):
+    fmt_clean = fmt.strip().lower()
+    if fmt_clean not in ("csv", "pdf"):
+        return jsonify({"error": "Format must be 'csv' or 'pdf'."}), 400
+
+    data = request.get_json(silent=True) or {}
+    payload, txs, err = _run_custom_report_query(g.current_user, data)
+    if err:
+        return jsonify({"error": err}), 400
+
+    if fmt_clean == "csv":
+        csv_content = generate_transactions_csv(txs, currency=g.current_user.currency)
+        return Response(
+            csv_content,
+            mimetype="text/csv",
+            headers={"Content-Disposition": "attachment; filename=spendwise_custom_report.csv"},
+        )
+
+    pdf_bytes = generate_analytics_pdf(
+        user_name=g.current_user.full_name,
+        currency=g.current_user.currency,
+        period_label=str(data.get("title") or "Custom Filtered Report"),
+        summary=payload["summary"],
+        category_rows=payload["category_rows"],
+        budget_rows=[],
+        transactions=txs,
+    )
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=spendwise_custom_report.pdf"},
+    )

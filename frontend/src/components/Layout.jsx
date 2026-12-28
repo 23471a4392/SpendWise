@@ -7,6 +7,7 @@ import {
   BrainCircuit,
   CalendarDays,
   CreditCard,
+  FileSliders,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -58,6 +59,7 @@ export default function Layout({ children }) {
       label: "Insights & System",
       items: [
         { to: "/analytics", label: "Analytics & Reports", icon: PieChart },
+        { to: "/report-builder", label: "Report Builder", icon: FileSliders },
         { to: "/calendar", label: "Financial Calendar", icon: CalendarDays },
         {
           to: "/notifications",
