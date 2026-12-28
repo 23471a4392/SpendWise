@@ -137,3 +137,33 @@ def delete_account():
     db.session.delete(user)
     db.session.commit()
     return jsonify({"message": "Your account and all associated data have been permanently deleted."}), 200
+
+
+@settings_bp.get("/sessions")
+@login_required
+def list_active_sessions():
+    cur_id = g.current_session.id
+    sessions = (
+        UserSession.query.filter_by(user_id=g.current_user.id, is_revoked=False)
+        .order_by(UserSession.created_at.desc())
+        .all()
+    )
+    items = []
+    for s in sessions:
+        d = s.to_dict() if hasattr(s, "to_dict") else {"id": s.id, "expires_at": s.expires_at.isoformat()}
+        d["is_current"] = s.id == cur_id
+        items.append(d)
+    return jsonify({"sessions": items, "active_count": len(items)}), 200
+
+
+@settings_bp.post("/sessions/revoke-others")
+@login_required
+def revoke_other_sessions():
+    revoked = UserSession.query.filter(
+        UserSession.user_id == g.current_user.id,
+        UserSession.id != g.current_session.id,
+        UserSession.is_revoked.is_(False),
+    ).update({"is_revoked": True}, synchronize_session=False)
+    db.session.commit()
+    log_audit(g.current_user.id, "revoke_other_sessions", f"Revoked {revoked} other active session(s)")
+    return jsonify({"revoked_count": int(revoked)}), 200
