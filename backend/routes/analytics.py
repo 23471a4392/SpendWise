@@ -203,3 +203,46 @@ def export_pdf():
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@analytics_bp.get("/weekday-patterns")
+@login_required
+def weekday_spending_patterns():
+    start_d, end_d, _granularity, err = _get_date_range_and_granularity()
+    if err:
+        return jsonify({"error": err}), 400
+
+    names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    totals = [0.0] * 7
+    counts = [0] * 7
+
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.type == "expense",
+        Transaction.transaction_date >= start_d,
+        Transaction.transaction_date <= end_d,
+    ).all()
+    for tx in txs:
+        wd = tx.transaction_date.weekday()
+        totals[wd] += float(tx.amount)
+        counts[wd] += 1
+
+    days = []
+    for idx, name in enumerate(names):
+        tot = round(totals[idx], 2)
+        cnt = counts[idx]
+        days.append({
+            "weekday": idx,
+            "name": name,
+            "total_spent": tot,
+            "transaction_count": cnt,
+            "average_spent": round(tot / cnt, 2) if cnt > 0 else 0.0,
+        })
+
+    peak = max(days, key=lambda d: d["total_spent"]) if txs else None
+    return jsonify({
+        "start_date": start_d.isoformat(),
+        "end_date": end_d.isoformat(),
+        "peak_day": peak["name"] if peak and peak["total_spent"] > 0 else None,
+        "days": days,
+    }), 200
