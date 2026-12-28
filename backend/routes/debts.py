@@ -230,3 +230,45 @@ def record_loan_payment(loan_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"loan": loan.to_dict(include_payments=True), "payment": payment.to_dict()}), 201
+
+
+def _calc_payoff_totals(balance: float, annual_rate: float, emi: float) -> tuple[int, float]:
+    bal = float(balance)
+    total_int = 0.0
+    months = 0
+    while bal > 0.01 and months < 600:
+        months += 1
+        ic, pc, new_b = calculate_payment_split(bal, annual_rate, min(emi, bal + bal * annual_rate / 1200.0))
+        if pc <= 0:
+            break
+        total_int += ic
+        bal = new_b
+    return months, round(total_int, 2)
+
+
+@debts_bp.post("/<int:loan_id>/prepay-simulate")
+@login_required
+def simulate_lump_sum_prepayment(loan_id: int):
+    loan = Loan.query.filter_by(id=loan_id, user_id=g.current_user.id).first()
+    if not loan:
+        return jsonify({"error": "Loan not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    ok, lump_or_err = parse_positive_amount(data.get("lump_sum_amount"), "Lump sum amount")
+    if not ok:
+        return jsonify({"error": lump_or_err}), 400
+
+    base_months, base_int = _calc_payoff_totals(float(loan.remaining_balance), float(loan.interest_rate), float(loan.emi_amount))
+    new_bal = max(0.0, float(loan.remaining_balance) - lump_or_err)
+    new_months, new_int = _calc_payoff_totals(new_bal, float(loan.interest_rate), float(loan.emi_amount))
+
+    return jsonify({
+        "loan_id": loan.id,
+        "lump_sum_amount": round(lump_or_err, 2),
+        "baseline_months": base_months,
+        "baseline_interest": base_int,
+        "projected_months": new_months,
+        "projected_interest": new_int,
+        "months_saved": max(0, base_months - new_months),
+        "interest_saved": round(max(0.0, base_int - new_int), 2),
+    }), 200
