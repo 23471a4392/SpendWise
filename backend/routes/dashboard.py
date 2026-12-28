@@ -181,3 +181,40 @@ def get_dashboard():
         "upcoming_payments": upcoming_payments[:8],
         "savings_goals": [goal.to_dict() for goal in goals[:5]],
     }), 200
+
+
+@dashboard_bp.get("/digest")
+@login_required
+def get_quick_digest():
+    user_id = g.current_user.id
+    today = date.today()
+    month_start = today.replace(day=1)
+
+    txs = Transaction.query.filter(
+        Transaction.user_id == user_id,
+        Transaction.transaction_date >= month_start,
+        Transaction.transaction_date <= today,
+    ).all()
+    m_inc = sum(float(t.amount) for t in txs if t.type == "income")
+    m_exp = sum(float(t.amount) for t in txs if t.type == "expense")
+    m_net = m_inc - m_exp
+    sav_rate = round((m_net / m_inc) * 100, 1) if m_inc > 0 else 0.0
+
+    overdue_bills = RecurringPayment.query.filter(
+        RecurringPayment.user_id == user_id,
+        RecurringPayment.is_active.is_(True),
+        RecurringPayment.next_due_date < today,
+    ).count()
+    active_goals = SavingsGoal.query.filter_by(user_id=user_id, status="active").count()
+    active_loans = Loan.query.filter_by(user_id=user_id, status="active").count()
+
+    return jsonify({
+        "period": today.strftime("%Y-%m"),
+        "month_income": round(m_inc, 2),
+        "month_expense": round(m_exp, 2),
+        "month_net_cashflow": round(m_net, 2),
+        "savings_rate_pct": sav_rate,
+        "overdue_recurring_count": int(overdue_bills),
+        "active_goals_count": int(active_goals),
+        "active_loans_count": int(active_loans),
+    }), 200
