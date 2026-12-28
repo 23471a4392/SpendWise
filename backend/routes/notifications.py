@@ -52,3 +52,22 @@ def delete_notification(notif_id: int):
     db.session.delete(notif)
     db.session.commit()
     return jsonify({"message": "Notification deleted."}), 200
+
+
+@notifications_bp.get("/summary")
+@login_required
+def notifications_summary_counts():
+    items = Notification.query.filter_by(user_id=g.current_user.id).all()
+    by_type = {}
+    unread_total = 0
+    for n in items:
+        slot = by_type.setdefault(n.type, {"total": 0, "unread": 0})
+        slot["total"] += 1
+        if not n.is_read:
+            slot["unread"] += 1
+            unread_total += 1
+    return jsonify({
+        "total": len(items),
+        "unread": unread_total,
+        "by_type": by_type,
+    }), 200
