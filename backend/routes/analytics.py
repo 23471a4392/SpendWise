@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from flask import Blueprint, Response, g, jsonify, request
 from models.finance import Budget, Transaction
 from services.finance_calc import add_months, get_month_category_spending
-from services.report_service import generate_analytics_pdf, generate_transactions_csv
+from services.report_service import generate_analytics_pdf, generate_transactions_csv, generate_transactions_excel_xml
 from utils.auth_decorators import login_required
 from utils.validators import parse_iso_date
 
@@ -201,5 +201,21 @@ def export_pdf():
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@analytics_bp.get("/export/excel")
+@login_required
+def export_excel():
+    start_d, end_d, granularity, err = _get_date_range_and_granularity()
+    if err:
+        return jsonify({"error": err}), 400
+    payload, txs = _compute_analytics_payload(g.current_user, start_d, end_d, granularity)
+    xml_bytes = generate_transactions_excel_xml(txs, payload["summary"], currency=g.current_user.currency)
+    filename = f"spendwise_report_{start_d.isoformat()}_to_{end_d.isoformat()}.xls"
+    return Response(
+        xml_bytes,
+        mimetype="application/vnd.ms-excel",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )

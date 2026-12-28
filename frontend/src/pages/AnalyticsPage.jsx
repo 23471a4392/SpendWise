@@ -58,7 +58,7 @@ export default function AnalyticsPage() {
       if (endDate) qs.set("end_date", endDate);
       await apiDownload(
         `/analytics/export/${type}?${qs.toString()}`,
-        `spendwise_${granularity}_report.${type}`
+        `spendwise_${granularity}_report.${type === "excel" ? "xls" : type}`
       );
       showToast(`${type.toUpperCase()} report downloaded.`);
     } catch (err) {
@@ -82,6 +82,9 @@ export default function AnalyticsPage() {
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <button type="button" className="btn btn-secondary" disabled={Boolean(exporting)} onClick={() => handleExport("csv")}>
             <FileSpreadsheet size={16} /> {exporting === "csv" ? "Exporting..." : "Export CSV"}
+          </button>
+          <button type="button" className="btn btn-secondary" disabled={Boolean(exporting)} onClick={() => handleExport("excel")}>
+            <FileSpreadsheet size={16} /> {exporting === "excel" ? "Exporting..." : "Export Excel"}
           </button>
           <button type="button" className="btn btn-gold" disabled={Boolean(exporting)} onClick={() => handleExport("pdf")}>
             <FileText size={16} /> {exporting === "pdf" ? "Generating PDF..." : "Export PDF Report"}
