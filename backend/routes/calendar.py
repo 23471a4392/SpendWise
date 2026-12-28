@@ -98,3 +98,52 @@ def get_calendar_month():
         "first_weekday": first_weekday,
         "days": days,
     }), 200
+
+
+@calendar_bp.get("/totals")
+@login_required
+def get_calendar_month_totals():
+    today = date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+        if not (1 <= month <= 12) or not (2000 <= year <= 2100):
+            return jsonify({"error": "Invalid month or year."}), 400
+    except ValueError:
+        return jsonify({"error": "Invalid month or year."}), 400
+
+    uid = g.current_user.id
+    txs = Transaction.query.filter(
+        Transaction.user_id == uid,
+        extract("month", Transaction.transaction_date) == month,
+        extract("year", Transaction.transaction_date) == year,
+    ).all()
+    income = sum(float(t.amount) for t in txs if t.type == "income")
+    expense = sum(float(t.amount) for t in txs if t.type == "expense")
+
+    recurring = RecurringPayment.query.filter(
+        RecurringPayment.user_id == uid,
+        RecurringPayment.is_active.is_(True),
+        extract("month", RecurringPayment.next_due_date) == month,
+        extract("year", RecurringPayment.next_due_date) == year,
+    ).all()
+    recurring_due = sum(float(r.amount) for r in recurring)
+
+    loans = Loan.query.filter(
+        Loan.user_id == uid,
+        Loan.status == "active",
+        Loan.next_due_date.isnot(None),
+        extract("month", Loan.next_due_date) == month,
+        extract("year", Loan.next_due_date) == year,
+    ).all()
+    emis_due = sum(float(l.emi_amount) for l in loans)
+
+    return jsonify({
+        "month": month,
+        "year": year,
+        "income": round(income, 2),
+        "expense": round(expense, 2),
+        "recurring_due": round(recurring_due, 2),
+        "emis_due": round(emis_due, 2),
+        "projected_net": round(income - expense - recurring_due - emis_due, 2),
+    }), 200
