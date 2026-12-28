@@ -130,3 +130,95 @@ def delete_budget(budget_id: int):
     db.session.delete(budget)
     db.session.commit()
     return jsonify({"message": "Budget deleted."}), 200
+
+
+@budgets_bp.post("/copy-month")
+@login_required
+def copy_month_budgets():
+    data = request.get_json(silent=True) or {}
+    today = date.today()
+    try:
+        target_month = int(data.get("target_month", today.month))
+        target_year = int(data.get("target_year", today.year))
+        default_src_month = 12 if target_month == 1 else target_month - 1
+        default_src_year = target_year - 1 if target_month == 1 else target_year
+        source_month = int(data.get("source_month", default_src_month))
+        source_year = int(data.get("source_year", default_src_year))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid source and target month/year are required."}), 400
+
+    rollover = bool(data.get("rollover_unused", False))
+    src_budgets = Budget.query.filter_by(user_id=g.current_user.id, month=source_month, year=source_year).all()
+    if not src_budgets:
+        return jsonify({"created_count": 0, "message": "No source budgets found to copy."}), 200
+
+    existing_cats = {
+        b.category
+        for b in Budget.query.filter_by(user_id=g.current_user.id, month=target_month, year=target_year).all()
+    }
+    src_spending = get_month_category_spending(g.current_user.id, source_month, source_year) if rollover else {}
+
+    created_count = 0
+    for sb in src_budgets:
+        if sb.category in existing_cats:
+            continue
+        new_limit = float(sb.limit_amount)
+        if rollover:
+            unused = max(0.0, new_limit - float(src_spending.get(sb.category, 0.0)))
+            new_limit = round(new_limit + unused, 2)
+        db.session.add(
+            Budget(
+                user_id=g.current_user.id,
+                category=sb.category,
+                month=target_month,
+                year=target_year,
+                limit_amount=new_limit,
+                notes=sb.notes,
+            )
+        )
+        created_count += 1
+
+    if created_count:
+        db.session.commit()
+        sync_user_notifications(g.current_user.id)
+
+    return jsonify({
+        "created_count": created_count,
+        "source": f"{source_year}-{source_month:02d}",
+        "target": f"{target_year}-{target_month:02d}",
+    }), 201
+
+
+@budgets_bp.get("/pace")
+@login_required
+def get_budget_pace():
+    import calendar
+
+    today = date.today()
+    try:
+        month = int(request.args.get("month", today.month))
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return jsonify({"error": "Invalid month or year."}), 400
+
+    days_in_month = calendar.monthrange(year, month)[1]
+    if year == today.year and month == today.month:
+        days_remaining = max(1, days_in_month - today.day + 1)
+    elif date(year, month, 1) > today:
+        days_remaining = days_in_month
+    else:
+        days_remaining = 1
+
+    budgets = Budget.query.filter_by(user_id=g.current_user.id, month=month, year=year).all()
+    spending = get_month_category_spending(g.current_user.id, month, year)
+    total_limit = sum(float(b.limit_amount) for b in budgets)
+    total_spent = sum(float(spending.get(b.category, 0.0)) for b in budgets)
+    remaining = max(0.0, total_limit - total_spent)
+
+    return jsonify({
+        "month": month,
+        "year": year,
+        "days_remaining": days_remaining,
+        "total_remaining": round(remaining, 2),
+        "daily_safe_allowance": round(remaining / days_remaining, 2) if total_limit > 0 else 0.0,
+    }), 200

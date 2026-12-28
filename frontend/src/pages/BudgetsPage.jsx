@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Edit2, Plus, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, Copy, Edit2, Plus, Trash2, Wallet } from "lucide-react";
 import { apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -22,19 +22,23 @@ export default function BudgetsPage() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ category: "Food & Dining", limit_amount: "", notes: "" });
   const [submitting, setSubmitting] = useState(false);
+  const [pace, setPace] = useState(null);
+  const [copying, setCopying] = useState(false);
 
   const currency = user?.currency || "USD";
 
   const loadBudgets = useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, cRes] = await Promise.all([
+      const [bRes, cRes, pRes] = await Promise.all([
         apiRequest(`/budgets?month=${month}&year=${year}`),
         apiRequest("/categories?type=expense"),
+        apiRequest(`/budgets/pace?month=${month}&year=${year}`).catch(() => null),
       ]);
       setBudgets(bRes.budgets || []);
       setSummary(bRes.summary || {});
       setCategories(cRes.categories || []);
+      setPace(pRes);
     } catch (err) {
       showToast(err.message || "Failed to load budgets.", "error");
     } finally {
@@ -95,6 +99,22 @@ export default function BudgetsPage() {
     }
   };
 
+  const handleCopyPrevMonth = async () => {
+    setCopying(true);
+    try {
+      const res = await apiRequest("/budgets/copy-month", {
+        method: "POST",
+        body: { target_month: month, target_year: year, rollover_unused: false },
+      });
+      showToast(`Copied ${res.created_count} budget(s) from ${res.source || "previous month"}.`);
+      loadBudgets();
+    } catch (err) {
+      showToast(err.message || "Failed to copy budgets.", "error");
+    } finally {
+      setCopying(false);
+    }
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -111,6 +131,9 @@ export default function BudgetsPage() {
             ))}
           </select>
           <input type="number" className="form-control mono" style={{ width: 92 }} value={year} onChange={(e) => setYear(Number(e.target.value))} min={2000} max={2100} />
+          <button type="button" className="btn btn-secondary" onClick={handleCopyPrevMonth} disabled={copying}>
+            <Copy size={15} /> {copying ? "Copying..." : "Copy Prev Month"}
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => openModal()}>
             <Plus size={16} /> Set Category Budget
           </button>
@@ -120,7 +143,7 @@ export default function BudgetsPage() {
       <div className="grid-kpi">
         <StatCard title={`Total Budget (${formatMonthYear(month, year)})`} value={formatCurrency(summary.total_limit, currency)} icon={Wallet} tone="gold" />
         <StatCard title="Spent Against Budgets" value={formatCurrency(summary.total_spent, currency)} icon={Wallet} tone="emerald" />
-        <StatCard title="Remaining Budget" value={formatCurrency(summary.total_remaining, currency)} icon={Wallet} tone={summary.total_remaining < 0 ? "coral" : "emerald"} />
+        <StatCard title="Remaining Budget" value={formatCurrency(summary.total_remaining, currency)} subtitle={pace ? `Safe daily: ${formatCurrency(pace.daily_safe_allowance, currency)}/day` : undefined} icon={Wallet} tone={summary.total_remaining < 0 ? "coral" : "emerald"} />
         <StatCard title="Overall Utilization" value={`${summary.overall_utilization_pct || 0}%`} subtitle={`${summary.alert_count || 0} alert threshold(s) triggered`} icon={AlertTriangle} tone={summary.overall_utilization_pct >= 90 ? "coral" : "gold"} />
       </div>
 
