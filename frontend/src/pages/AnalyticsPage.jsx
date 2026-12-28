@@ -28,8 +28,31 @@ export default function AnalyticsPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState("");
+  const [periodAStart, setPeriodAStart] = useState("");
+  const [periodAEnd, setPeriodAEnd] = useState("");
+  const [periodBStart, setPeriodBStart] = useState("");
+  const [periodBEnd, setPeriodBEnd] = useState("");
+  const [compareData, setCompareData] = useState(null);
+  const [comparing, setComparing] = useState(false);
 
   const currency = user?.currency || "USD";
+
+  const loadComparison = useCallback(async () => {
+    setComparing(true);
+    try {
+      const qs = new URLSearchParams();
+      if (periodAStart) qs.set("period_a_start", periodAStart);
+      if (periodAEnd) qs.set("period_a_end", periodAEnd);
+      if (periodBStart) qs.set("period_b_start", periodBStart);
+      if (periodBEnd) qs.set("period_b_end", periodBEnd);
+      const res = await apiRequest(`/analytics/compare?${qs.toString()}`);
+      setCompareData(res);
+    } catch (err) {
+      showToast(err.message || "Failed to compare periods.", "error");
+    } finally {
+      setComparing(false);
+    }
+  }, [periodAStart, periodAEnd, periodBStart, periodBEnd, showToast]);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
@@ -49,6 +72,10 @@ export default function AnalyticsPage() {
   useEffect(() => {
     loadAnalytics();
   }, [loadAnalytics]);
+
+  useEffect(() => {
+    loadComparison();
+  }, [loadComparison]);
 
   const handleExport = async (type) => {
     setExporting(type);
@@ -244,6 +271,99 @@ export default function AnalyticsPage() {
                 <div className="empty-state">No budgets set for the period end month.</div>
               )}
             </div>
+          </div>
+
+          <div className="card" style={{ marginTop: "18px" }}>
+            <div className="card-header" style={{ flexWrap: "wrap", gap: "12px" }}>
+              <div>
+                <h3 className="card-title">Custom Period Comparison (Period A vs Period B)</h3>
+                <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: 0 }}>
+                  Compare any two date windows side by side (defaults to current month vs previous month).
+                </p>
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={loadComparison} disabled={comparing}>
+                {comparing ? "Comparing..." : "Refresh Comparison"}
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+              <div>
+                <label className="form-label" style={{ display: "block", marginBottom: "3px" }}>Period A Start</label>
+                <input type="date" className="form-control" value={periodAStart} onChange={(e) => setPeriodAStart(e.target.value)} />
+              </div>
+              <div>
+                <label className="form-label" style={{ display: "block", marginBottom: "3px" }}>Period A End</label>
+                <input type="date" className="form-control" value={periodAEnd} onChange={(e) => setPeriodAEnd(e.target.value)} />
+              </div>
+              <div>
+                <label className="form-label" style={{ display: "block", marginBottom: "3px" }}>Period B Start</label>
+                <input type="date" className="form-control" value={periodBStart} onChange={(e) => setPeriodBStart(e.target.value)} />
+              </div>
+              <div>
+                <label className="form-label" style={{ display: "block", marginBottom: "3px" }}>Period B End</label>
+                <input type="date" className="form-control" value={periodBEnd} onChange={(e) => setPeriodBEnd(e.target.value)} />
+              </div>
+            </div>
+
+            {compareData ? (
+              <>
+                <div className="grid-kpi" style={{ marginBottom: "16px" }}>
+                  <div className="card" style={{ padding: "12px" }}>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Income Delta</div>
+                    <div className="mono" style={{ fontSize: "18px", fontWeight: 700, color: compareData.deltas.income_diff >= 0 ? "var(--accent-emerald-bright)" : "var(--accent-coral)" }}>
+                      {compareData.deltas.income_diff >= 0 ? "+" : ""}{formatCurrency(compareData.deltas.income_diff, currency)} ({compareData.deltas.income_pct}%)
+                    </div>
+                  </div>
+                  <div className="card" style={{ padding: "12px" }}>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Expense Delta</div>
+                    <div className="mono" style={{ fontSize: "18px", fontWeight: 700, color: compareData.deltas.expense_diff <= 0 ? "var(--accent-emerald-bright)" : "var(--accent-coral)" }}>
+                      {compareData.deltas.expense_diff >= 0 ? "+" : ""}{formatCurrency(compareData.deltas.expense_diff, currency)} ({compareData.deltas.expense_pct}%)
+                    </div>
+                  </div>
+                  <div className="card" style={{ padding: "12px" }}>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Net Savings Delta</div>
+                    <div className="mono" style={{ fontSize: "18px", fontWeight: 700, color: compareData.deltas.net_savings_diff >= 0 ? "var(--accent-emerald-bright)" : "var(--accent-coral)" }}>
+                      {compareData.deltas.net_savings_diff >= 0 ? "+" : ""}{formatCurrency(compareData.deltas.net_savings_diff, currency)}
+                    </div>
+                  </div>
+                  <div className="card" style={{ padding: "12px" }}>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Savings Rate Shift</div>
+                    <div className="mono" style={{ fontSize: "18px", fontWeight: 700, color: compareData.deltas.savings_rate_diff >= 0 ? "var(--accent-emerald-bright)" : "var(--accent-coral)" }}>
+                      {compareData.deltas.savings_rate_diff >= 0 ? "+" : ""}{compareData.deltas.savings_rate_diff} pts
+                    </div>
+                  </div>
+                </div>
+
+                {compareData.category_breakdown?.length ? (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Category</th>
+                          <th style={{ textAlign: "right" }}>Period A ({compareData.period_a.start_date} – {compareData.period_a.end_date})</th>
+                          <th style={{ textAlign: "right" }}>Period B ({compareData.period_b.start_date} – {compareData.period_b.end_date})</th>
+                          <th style={{ textAlign: "right" }}>Variance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {compareData.category_breakdown.map((row) => (
+                          <tr key={row.category}>
+                            <td style={{ fontWeight: 600 }}>{row.category}</td>
+                            <td className="mono" style={{ textAlign: "right" }}>{formatCurrency(row.period_a, currency)}</td>
+                            <td className="mono" style={{ textAlign: "right" }}>{formatCurrency(row.period_b, currency)}</td>
+                            <td className="mono" style={{ textAlign: "right", color: row.diff > 0 ? "var(--accent-coral)" : "var(--accent-emerald-bright)" }}>
+                              {row.diff >= 0 ? "+" : ""}{formatCurrency(row.diff, currency)} ({row.change_pct >= 0 ? "+" : ""}{row.change_pct}%)
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty-state">No expense categories recorded in either period.</div>
+                )}
+              </>
+            ) : null}
           </div>
         </>
       )}
