@@ -3,7 +3,7 @@ from flask import Blueprint, Response, g, jsonify, request
 from extensions import db
 from models.user import User, UserSession
 from services.auth_service import log_audit
-from services.backup_service import export_user_backup, restore_user_backup
+from services.backup_service import export_user_backup, restore_user_backup, verify_backup_integrity
 from utils.auth_decorators import login_required
 from utils.validators import (
     SUPPORTED_CURRENCIES,
@@ -123,6 +123,18 @@ def restore_backup():
 
     log_audit(g.current_user.id, "restore_backup", "Restored account financial backup")
     return jsonify({"message": "Backup restored successfully.", "restored_counts": result}), 200
+
+
+@settings_bp.post("/backup/verify")
+@login_required
+def verify_backup_endpoint():
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"error": "Backup JSON payload is required."}), 400
+    ok, info = verify_backup_integrity(data)
+    if not ok:
+        return jsonify({"valid": False, "error": info}), 400
+    return jsonify({"valid": True, **info}), 200
 
 
 @settings_bp.delete("/account")
