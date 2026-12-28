@@ -181,3 +181,38 @@ def get_dashboard():
         "upcoming_payments": upcoming_payments[:8],
         "savings_goals": [goal.to_dict() for goal in goals[:5]],
     }), 200
+
+
+@dashboard_bp.get("/net-worth")
+@login_required
+def get_dashboard_net_worth_snapshot():
+    from models.investment import InvestmentHolding
+
+    uid = g.current_user.id
+    inc = float(
+        db.session.query(func.coalesce(func.sum(Transaction.amount), 0.0))
+        .filter(Transaction.user_id == uid, Transaction.type == "income")
+        .scalar()
+    )
+    exp = float(
+        db.session.query(func.coalesce(func.sum(Transaction.amount), 0.0))
+        .filter(Transaction.user_id == uid, Transaction.type == "expense")
+        .scalar()
+    )
+    cash_balance = round(inc - exp, 2)
+    savings_total = round(sum(float(s.current_amount) for s in SavingsGoal.query.filter_by(user_id=uid).all()), 2)
+    investments_total = round(
+        sum(float(h.quantity) * float(h.current_price) for h in InvestmentHolding.query.filter_by(user_id=uid).all()), 2
+    )
+    debt_total = round(sum(float(l.remaining_balance) for l in Loan.query.filter_by(user_id=uid, status="active").all()), 2)
+    total_assets = round(max(0.0, cash_balance) + savings_total + investments_total, 2)
+    net_worth = round(cash_balance + savings_total + investments_total - debt_total, 2)
+
+    return jsonify({
+        "cash_balance": cash_balance,
+        "savings_total": savings_total,
+        "investments_total": investments_total,
+        "total_assets": total_assets,
+        "total_liabilities": debt_total,
+        "net_worth": net_worth,
+    }), 200
