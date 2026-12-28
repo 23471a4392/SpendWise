@@ -164,3 +164,32 @@ def delete_income_source(source_id: int):
     db.session.delete(src)
     db.session.commit()
     return jsonify({"message": "Income source deleted."}), 200
+
+
+@income_bp.get("/run-rate")
+@login_required
+def income_annualized_run_rate():
+    user_id = g.current_user.id
+    sources = IncomeSource.query.filter_by(user_id=user_id, is_active=True).all()
+    expected_monthly = 0.0
+    for s in sources:
+        amt = float(s.expected_monthly_amount or 0)
+        expected_monthly += amt
+
+    today = date.today()
+    three_months_ago = add_months(today.replace(day=1), -2)
+    recent_txs = Transaction.query.filter(
+        Transaction.user_id == user_id,
+        Transaction.type == "income",
+        Transaction.transaction_date >= three_months_ago,
+    ).all()
+    trailing_actual_monthly = sum(float(t.amount) for t in recent_txs) / 3.0
+
+    return jsonify({
+        "active_source_count": len(sources),
+        "expected_monthly_income": round(expected_monthly, 2),
+        "expected_annual_run_rate": round(expected_monthly * 12.0, 2),
+        "trailing_3m_avg_monthly": round(trailing_actual_monthly, 2),
+        "trailing_annualized_actual": round(trailing_actual_monthly * 12.0, 2),
+        "monthly_variance": round(trailing_actual_monthly - expected_monthly, 2),
+    }), 200
