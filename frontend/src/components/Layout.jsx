@@ -6,6 +6,7 @@ import {
   Bell,
   BrainCircuit,
   CalendarDays,
+  Calculator,
   CreditCard,
   Landmark,
   LayoutDashboard,
@@ -52,6 +53,7 @@ export default function Layout({ children }) {
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
         { to: "/investments", label: "Investments", icon: Landmark },
+        { to: "/tax", label: "Tax Estimator", icon: Calculator },
       ],
     },
     {
