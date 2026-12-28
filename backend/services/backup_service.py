@@ -1,4 +1,6 @@
 from datetime import datetime, date, timezone
+import hashlib
+import json
 from extensions import db
 from models.finance import (
     Category,
@@ -23,7 +25,7 @@ def export_user_backup(user) -> dict:
     recurring = RecurringPayment.query.filter_by(user_id=user.id).all()
     loans = Loan.query.filter_by(user_id=user.id).all()
 
-    return {
+    payload = {
         "backup_version": "1.0",
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "profile": {
@@ -48,11 +50,41 @@ def export_user_backup(user) -> dict:
         "recurring_payments": [r.to_dict() for r in recurring],
         "loans": [l.to_dict(include_payments=True) for l in loans],
     }
+    payload["checksum_sha256"] = compute_backup_checksum(payload)
+    return payload
+
+
+def compute_backup_checksum(payload: dict) -> str:
+    body = {k: v for k, v in payload.items() if k != "checksum_sha256"}
+    encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def verify_backup_integrity(payload: dict) -> tuple[bool, dict | str]:
+    if not isinstance(payload, dict) or "backup_version" not in payload:
+        return False, "Invalid backup file format. Missing 'backup_version'."
+    expected = payload.get("checksum_sha256")
+    computed = compute_backup_checksum(payload)
+    if expected and expected != computed:
+        return False, "Backup checksum mismatch: file may be corrupted or modified."
+    return True, {
+        "backup_version": payload.get("backup_version"),
+        "checksum_present": bool(expected),
+        "checksum_valid": True if not expected else (expected == computed),
+        "counts": {
+            "transactions": len(payload.get("transactions", [])),
+            "budgets": len(payload.get("budgets", [])),
+            "savings_goals": len(payload.get("savings_goals", [])),
+            "recurring_payments": len(payload.get("recurring_payments", [])),
+            "loans": len(payload.get("loans", [])),
+        },
+    }
 
 
 def restore_user_backup(user, payload: dict) -> tuple[bool, str | dict]:
-    if not isinstance(payload, dict) or "backup_version" not in payload:
-        return False, "Invalid backup file format. Missing 'backup_version'."
+    ok, info = verify_backup_integrity(payload)
+    if not ok:
+        return False, str(info)
 
     try:
         # Clear existing user financial records cleanly before restoring
