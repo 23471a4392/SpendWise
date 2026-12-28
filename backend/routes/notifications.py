@@ -1,6 +1,7 @@
 from flask import Blueprint, g, jsonify
 from extensions import db
 from models.system import Notification
+from services.email_service import dispatch_digest_email
 from services.notification_service import sync_user_notifications
 from utils.auth_decorators import login_required
 
@@ -52,3 +53,17 @@ def delete_notification(notif_id: int):
     db.session.delete(notif)
     db.session.commit()
     return jsonify({"message": "Notification deleted."}), 200
+
+
+@notifications_bp.post("/send-digest")
+@login_required
+def send_notification_digest():
+    sync_user_notifications(g.current_user.id)
+    items = (
+        Notification.query.filter_by(user_id=g.current_user.id)
+        .order_by(Notification.is_read.asc(), Notification.created_at.desc())
+        .limit(25)
+        .all()
+    )
+    result = dispatch_digest_email(g.current_user, items)
+    return jsonify({"digest": result}), 200
