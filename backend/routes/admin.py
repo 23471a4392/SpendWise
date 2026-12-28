@@ -1,4 +1,6 @@
-from flask import Blueprint, g, jsonify, request
+import csv
+import io
+from flask import Blueprint, Response, g, jsonify, request
 from sqlalchemy import func
 from extensions import db
 from models.finance import Budget, Category, Loan, SavingsGoal, Transaction
@@ -134,6 +136,31 @@ def update_user_account(user_id: int):
     db.session.commit()
     log_audit(g.current_user.id, "admin_update_user", f"Updated user #{target.id} ({target.status}/{target.role})")
     return jsonify({"user": target.to_dict()}), 200
+
+
+@admin_bp.get("/users/export")
+@admin_required
+def export_users_csv():
+    users = User.query.order_by(User.id.asc()).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "full_name", "email", "role", "status", "currency", "date_format", "created_at"])
+    for u in users:
+        writer.writerow([
+            u.id,
+            u.full_name,
+            u.email,
+            u.role,
+            u.status,
+            u.currency,
+            u.date_format,
+            u.created_at.isoformat() if u.created_at else "",
+        ])
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=spendwise_users.csv"},
+    )
 
 
 @admin_bp.get("/categories")
