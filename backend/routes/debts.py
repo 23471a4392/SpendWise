@@ -230,3 +230,21 @@ def record_loan_payment(loan_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"loan": loan.to_dict(include_payments=True), "payment": payment.to_dict()}), 201
+
+
+@debts_bp.get("/history")
+@login_required
+def get_debt_repayment_history():
+    user_id = g.current_user.id
+    paid_off = Loan.query.filter_by(user_id=user_id, status="paid_off").all()
+    payments = LoanPayment.query.filter_by(user_id=user_id).order_by(LoanPayment.payment_date.desc()).all()
+    total_principal = round(sum(float(p.principal_component) for p in payments), 2)
+    total_interest = round(sum(float(p.interest_component) for p in payments), 2)
+    return jsonify({
+        "paid_off_count": len(paid_off),
+        "paid_off_loans": [l.to_dict() for l in paid_off],
+        "payment_count": len(payments),
+        "total_principal_paid": total_principal,
+        "total_interest_paid": total_interest,
+        "recent_payments": [p.to_dict() for p in payments[:25]],
+    }), 200
