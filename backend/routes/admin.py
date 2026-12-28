@@ -136,6 +136,32 @@ def update_user_account(user_id: int):
     return jsonify({"user": target.to_dict()}), 200
 
 
+@admin_bp.get("/audit-summary")
+@admin_required
+def admin_audit_summary():
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        days = int(request.args.get("days", "30"))
+    except ValueError:
+        return jsonify({"error": "days must be an integer."}), 400
+    days = max(1, min(365, days))
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    rows = (
+        db.session.query(AuditLog.action, func.count(AuditLog.id))
+        .filter(AuditLog.created_at >= cutoff.replace(tzinfo=None))
+        .group_by(AuditLog.action)
+        .all()
+    )
+    counts = {action: int(cnt) for action, cnt in rows}
+    return jsonify({
+        "window_days": days,
+        "total_events": sum(counts.values()),
+        "by_action": counts,
+    }), 200
+
+
 @admin_bp.get("/categories")
 @admin_required
 def list_system_categories():
