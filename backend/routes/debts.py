@@ -230,3 +230,31 @@ def record_loan_payment(loan_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"loan": loan.to_dict(include_payments=True), "payment": payment.to_dict()}), 201
+
+
+@debts_bp.get("/metrics")
+@login_required
+def get_debt_metrics():
+    user_id = g.current_user.id
+    active = Loan.query.filter_by(user_id=user_id, status="active").all()
+    total_remaining = sum(float(l.remaining_balance) for l in active)
+    total_emi = sum(float(l.emi_amount) for l in active)
+    weighted_apr = (
+        sum(float(l.remaining_balance) * float(l.interest_rate) for l in active) / total_remaining
+        if total_remaining > 0
+        else 0.0
+    )
+
+    inc_txs = Transaction.query.filter_by(user_id=user_id, type="income").all()
+    months = {t.transaction_date.strftime("%Y-%m") for t in inc_txs}
+    avg_monthly_income = (sum(float(t.amount) for t in inc_txs) / len(months)) if months else 0.0
+    dti_pct = (total_emi / avg_monthly_income) * 100 if avg_monthly_income > 0 else 0.0
+
+    return jsonify({
+        "active_loan_count": len(active),
+        "total_remaining_debt": round(total_remaining, 2),
+        "total_monthly_emi": round(total_emi, 2),
+        "weighted_avg_apr": round(weighted_apr, 2),
+        "avg_monthly_income": round(avg_monthly_income, 2),
+        "debt_to_income_pct": round(dti_pct, 1),
+    }), 200
