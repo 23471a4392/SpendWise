@@ -70,6 +70,10 @@ class IncomeSource(db.Model):
 
 class Transaction(db.Model):
     __tablename__ = "transactions"
+    __table_args__ = (
+        db.Index("ix_tx_user_date", "user_id", "transaction_date"),
+        db.Index("ix_tx_user_type_cat", "user_id", "type", "category"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -114,6 +118,7 @@ class Budget(db.Model):
     __tablename__ = "budgets"
     __table_args__ = (
         db.UniqueConstraint("user_id", "category", "month", "year", name="uq_user_category_month_year"),
+        db.Index("ix_budget_user_ym", "user_id", "year", "month"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -227,6 +232,9 @@ class GoalContribution(db.Model):
 
 class RecurringPayment(db.Model):
     __tablename__ = "recurring_payments"
+    __table_args__ = (
+        db.Index("ix_recurring_user_active_due", "user_id", "is_active", "next_due_date"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -265,6 +273,9 @@ class RecurringPayment(db.Model):
 
 class Loan(db.Model):
     __tablename__ = "loans"
+    __table_args__ = (
+        db.Index("ix_loan_user_status", "user_id", "status"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
