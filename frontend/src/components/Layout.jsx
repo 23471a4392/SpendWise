@@ -7,6 +7,7 @@ import {
   BrainCircuit,
   CalendarDays,
   CreditCard,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -50,6 +51,7 @@ export default function Layout({ children }) {
         { to: "/goals", label: "Savings Goals", icon: PiggyBank },
         { to: "/recurring", label: "Recurring Bills", icon: Repeat },
         { to: "/debts", label: "Debt & EMI", icon: CreditCard },
+        { to: "/investments", label: "Investments", icon: Landmark },
       ],
     },
     {
