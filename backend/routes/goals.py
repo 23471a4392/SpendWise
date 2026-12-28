@@ -185,3 +185,28 @@ def contribute_goal(goal_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"goal": _serialize_goal(goal)}), 201
+
+
+@goals_bp.get("/milestones")
+@login_required
+def get_goal_milestones():
+    goals = SavingsGoal.query.filter_by(user_id=g.current_user.id).all()
+    items = []
+    total_unlocked = 0
+    for goal in goals:
+        target = float(goal.target_amount or 0)
+        saved = float(goal.current_amount or 0)
+        pct = round(min(100.0, (saved / target) * 100), 1) if target > 0 else 0.0
+        tiers = [25, 50, 75, 100]
+        unlocked = [t for t in tiers if pct >= t]
+        next_tier = next((t for t in tiers if pct < t), None)
+        total_unlocked += len(unlocked)
+        items.append({
+            "goal_id": goal.id,
+            "title": goal.title,
+            "progress_pct": pct,
+            "unlocked_milestones": unlocked,
+            "next_milestone": next_tier,
+            "amount_to_next": round(max(0.0, (target * next_tier / 100.0) - saved), 2) if next_tier else 0.0,
+        })
+    return jsonify({"goals": items, "total_unlocked_badges": total_unlocked}), 200
