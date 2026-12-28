@@ -230,3 +230,45 @@ def record_loan_payment(loan_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"loan": loan.to_dict(include_payments=True), "payment": payment.to_dict()}), 201
+
+
+@debts_bp.get("/<int:loan_id>/schedule")
+@login_required
+def get_loan_amortization_schedule(loan_id: int):
+    loan = Loan.query.filter_by(id=loan_id, user_id=g.current_user.id).first()
+    if not loan:
+        return jsonify({"error": "Loan not found."}), 404
+
+    balance = float(loan.remaining_balance)
+    emi = float(loan.emi_amount)
+    schedule = []
+    total_interest = 0.0
+    total_principal = 0.0
+    start_dt = loan.next_due_date or date.today()
+    month_idx = 0
+
+    while balance > 0.01 and month_idx < 600:
+        month_idx += 1
+        interest_c, principal_c, new_bal = calculate_payment_split(balance, float(loan.interest_rate), min(emi, balance + (balance * float(loan.interest_rate) / 1200.0)))
+        if principal_c <= 0:
+            break
+        total_interest += interest_c
+        total_principal += principal_c
+        schedule.append({
+            "installment": month_idx,
+            "due_date": add_months(start_dt, month_idx - 1).isoformat(),
+            "payment": round(interest_c + principal_c, 2),
+            "principal_component": round(principal_c, 2),
+            "interest_component": round(interest_c, 2),
+            "remaining_balance": round(new_bal, 2),
+        })
+        balance = new_bal
+
+    return jsonify({
+        "loan_id": loan.id,
+        "loan_name": loan.name,
+        "installment_count": len(schedule),
+        "total_interest": round(total_interest, 2),
+        "total_principal": round(total_principal, 2),
+        "schedule": schedule,
+    }), 200
