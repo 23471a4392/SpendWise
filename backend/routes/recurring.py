@@ -212,3 +212,32 @@ def mark_recurring_paid(rp_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"item": _serialize_recurring(rp), "transaction": tx.to_dict()}), 200
+
+
+@recurring_bp.get("/overdue")
+@login_required
+def list_overdue_recurring():
+    today = date.today()
+    items = (
+        RecurringPayment.query.filter(
+            RecurringPayment.user_id == g.current_user.id,
+            RecurringPayment.is_active.is_(True),
+            RecurringPayment.next_due_date < today,
+        )
+        .order_by(RecurringPayment.next_due_date.asc())
+        .all()
+    )
+    rows = []
+    total_overdue = 0.0
+    for rp in items:
+        amt = float(rp.amount)
+        total_overdue += amt
+        rows.append({
+            **rp.to_dict(),
+            "days_overdue": (today - rp.next_due_date).days,
+        })
+    return jsonify({
+        "overdue_count": len(rows),
+        "total_overdue_amount": round(total_overdue, 2),
+        "items": rows,
+    }), 200
