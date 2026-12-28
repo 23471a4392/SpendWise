@@ -259,3 +259,36 @@ def record_trade(holding_id: int):
     db.session.add(tx)
     db.session.commit()
     return jsonify({"holding": holding.to_dict(include_trades=True), "trade": tx.to_dict()}), 201
+
+
+@investments_bp.get("/allocation-detail")
+@login_required
+def investment_allocation_detail():
+    holdings = InvestmentHolding.query.filter_by(user_id=g.current_user.id).all()
+    groups = defaultdict(lambda: {"count": 0, "cost_basis": 0.0, "market_value": 0.0})
+    total_mv = 0.0
+
+    for h in holdings:
+        cost = float(h.quantity) * float(h.avg_cost_price)
+        mv = float(h.quantity) * float(h.current_price)
+        groups[h.asset_type]["count"] += 1
+        groups[h.asset_type]["cost_basis"] += cost
+        groups[h.asset_type]["market_value"] += mv
+        total_mv += mv
+
+    rows = []
+    for asset_type, info in sorted(groups.items(), key=lambda x: x[1]["market_value"], reverse=True):
+        cb = round(info["cost_basis"], 2)
+        mv = round(info["market_value"], 2)
+        gain = round(mv - cb, 2)
+        rows.append({
+            "asset_type": asset_type,
+            "holdings_count": info["count"],
+            "cost_basis": cb,
+            "market_value": mv,
+            "unrealized_gain_loss": gain,
+            "return_pct": round((gain / cb) * 100, 2) if cb > 0 else 0.0,
+            "share_pct": round((mv / total_mv) * 100, 1) if total_mv > 0 else 0.0,
+        })
+
+    return jsonify({"total_market_value": round(total_mv, 2), "allocations": rows}), 200
