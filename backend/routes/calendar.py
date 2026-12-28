@@ -1,9 +1,9 @@
 from collections import defaultdict
 from datetime import date
 import calendar
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 from sqlalchemy import extract
-from models.finance import Loan, RecurringPayment, Transaction
+from models.finance import Loan, RecurringPayment, SavingsGoal, Transaction
 from utils.auth_decorators import login_required
 
 calendar_bp = Blueprint("calendar", __name__, url_prefix="/api/calendar")
@@ -98,3 +98,73 @@ def get_calendar_month():
         "first_weekday": first_weekday,
         "days": days,
     }), 200
+
+
+@calendar_bp.get("/export.ics")
+@login_required
+def export_calendar_ics():
+    user = g.current_user
+    recurring = RecurringPayment.query.filter_by(user_id=user.id, is_active=True).all()
+    loans = Loan.query.filter(
+        Loan.user_id == user.id,
+        Loan.status == "active",
+        Loan.next_due_date.isnot(None),
+    ).all()
+    goals = SavingsGoal.query.filter(
+        SavingsGoal.user_id == user.id,
+        SavingsGoal.status == "active",
+        SavingsGoal.deadline.isnot(None),
+    ).all()
+
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//SpendWise//Financial Calendar//EN",
+        "CALSCALE:GREGORIAN",
+    ]
+
+    def _add_event(uid: str, dt: date, summary: str, desc: str):
+        dt_str = dt.strftime("%Y%m%d")
+        safe_summary = summary.replace("\n", " ").replace(",", "\\,")
+        safe_desc = desc.replace("\n", " ").replace(",", "\\,")
+        lines.extend([
+            "BEGIN:VEVENT",
+            f"UID:{uid}@spendwise.local",
+            f"DTSTART;VALUE=DATE:{dt_str}",
+            f"SUMMARY:{safe_summary}",
+            f"DESCRIPTION:{safe_desc}",
+            "END:VEVENT",
+        ])
+
+    for rp in recurring:
+        if rp.next_due_date:
+            _add_event(
+                f"rp-{rp.id}",
+                rp.next_due_date,
+                f"Bill Due: {rp.title} ({user.currency} {float(rp.amount):.2f})",
+                f"Recurring {rp.frequency} payment in {rp.category}",
+            )
+
+    for loan in loans:
+        _add_event(
+            f"loan-{loan.id}",
+            loan.next_due_date,
+            f"Loan EMI: {loan.name} ({user.currency} {float(loan.emi_amount):.2f})",
+            f"Remaining balance: {float(loan.remaining_balance):.2f}",
+        )
+
+    for goal in goals:
+        _add_event(
+            f"goal-{goal.id}",
+            goal.deadline,
+            f"Goal Deadline: {goal.title}",
+            f"Target: {float(goal.target_amount):.2f}, Saved: {float(goal.current_amount):.2f}",
+        )
+
+    lines.append("END:VCALENDAR")
+    ics_payload = "\r\n".join(lines) + "\r\n"
+    return Response(
+        ics_payload,
+        mimetype="text/calendar",
+        headers={"Content-Disposition": "attachment; filename=spendwise_financial_calendar.ics"},
+    )

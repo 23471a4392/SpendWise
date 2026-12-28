@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { apiRequest } from "../services/api";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { apiDownload, apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { formatCurrency, formatDate, formatMonthYear } from "../utils/format";
@@ -89,6 +89,13 @@ export default function CalendarPage() {
             }}
           >
             Today
+          </button>
+          <button
+            type="button"
+            className="btn btn-gold btn-sm"
+            onClick={() => apiDownload("/calendar/export.ics", "spendwise_financial_calendar.ics").catch((err) => showToast(err.message || "Export failed.", "error"))}
+          >
+            <Download size={14} /> Export .ics
           </button>
         </div>
       </div>
