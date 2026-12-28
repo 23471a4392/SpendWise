@@ -26,6 +26,9 @@ export default function TransactionsPage() {
     category: "",
     start_date: "",
     end_date: "",
+    min_amount: "",
+    max_amount: "",
+    has_receipt: "",
     sort_by: "date",
     sort_dir: "desc",
     page: 1,
@@ -206,6 +209,45 @@ export default function TransactionsPage() {
               value={filters.end_date}
               onChange={(e) => setFilters({ ...filters, end_date: e.target.value, page: 1 })}
             />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Min Amount</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              className="form-control mono"
+              placeholder="0.00"
+              value={filters.min_amount}
+              onChange={(e) => setFilters({ ...filters, min_amount: e.target.value, page: 1 })}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Max Amount</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              className="form-control mono"
+              placeholder="Any"
+              value={filters.max_amount}
+              onChange={(e) => setFilters({ ...filters, max_amount: e.target.value, page: 1 })}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Receipt</label>
+            <select
+              className="form-control"
+              value={filters.has_receipt}
+              onChange={(e) => setFilters({ ...filters, has_receipt: e.target.value, page: 1 })}
+            >
+              <option value="">All</option>
+              <option value="true">With Receipt</option>
+              <option value="false">No Receipt</option>
+            </select>
           </div>
 
           <div className="form-group">
