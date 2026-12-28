@@ -137,3 +137,24 @@ def delete_account():
     db.session.delete(user)
     db.session.commit()
     return jsonify({"message": "Your account and all associated data have been permanently deleted."}), 200
+
+
+@settings_bp.get("/data-summary")
+@login_required
+def get_account_data_summary():
+    from models.finance import Budget, Category, Loan, RecurringPayment, SavingsGoal, Transaction
+    from models.investment import InvestmentHolding
+
+    uid = g.current_user.id
+    tx_count = Transaction.query.filter_by(user_id=uid).count()
+    receipt_count = Transaction.query.filter(Transaction.user_id == uid, Transaction.receipt_filename.isnot(None)).count()
+    return jsonify({
+        "transactions": tx_count,
+        "receipts": receipt_count,
+        "custom_categories": Category.query.filter_by(user_id=uid).count(),
+        "budgets": Budget.query.filter_by(user_id=uid).count(),
+        "savings_goals": SavingsGoal.query.filter_by(user_id=uid).count(),
+        "recurring_payments": RecurringPayment.query.filter_by(user_id=uid).count(),
+        "loans": Loan.query.filter_by(user_id=uid).count(),
+        "investment_holdings": InvestmentHolding.query.filter_by(user_id=uid).count(),
+    }), 200
