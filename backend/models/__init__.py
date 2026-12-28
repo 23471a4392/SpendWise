@@ -12,6 +12,7 @@ from models.finance import (
 )
 from models.system import Notification, AppSetting, AuditLog
 from models.investment import InvestmentHolding, InvestmentTransaction
+from models.splits import SplitGroup, SplitExpense, SplitShare
 
 __all__ = [
     "User",
@@ -31,5 +32,8 @@ __all__ = [
     "AuditLog",
     "InvestmentHolding",
     "InvestmentTransaction",
+    "SplitGroup",
+    "SplitExpense",
+    "SplitShare",
     "utcnow",
 ]
