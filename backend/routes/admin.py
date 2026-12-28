@@ -1,4 +1,6 @@
-from flask import Blueprint, g, jsonify, request
+import csv
+import io
+from flask import Blueprint, Response, g, jsonify, request
 from sqlalchemy import func
 from extensions import db
 from models.finance import Budget, Category, Loan, SavingsGoal, Transaction
@@ -233,3 +235,31 @@ def update_admin_settings():
     log_audit(g.current_user.id, "admin_update_settings", "Updated platform settings")
     settings = AppSetting.query.order_by(AppSetting.key.asc()).all()
     return jsonify({"settings": [s.to_dict() for s in settings]}), 200
+
+
+@admin_bp.get("/audit-logs/export")
+@admin_required
+def export_audit_logs_csv():
+    action_filter = request.args.get("action", "").strip()
+    query = AuditLog.query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    if action_filter:
+        query = query.filter(AuditLog.action == action_filter)
+    logs = query.limit(1000).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "user_id", "action", "details", "created_at"])
+    for log in logs:
+        writer.writerow([
+            log.id,
+            log.user_id if log.user_id is not None else "",
+            log.action,
+            log.details,
+            log.created_at.isoformat() if log.created_at else "",
+        ])
+
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=spendwise_audit_logs.csv"},
+    )
