@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle, BrainCircuit, Lightbulb, Sparkles, TrendingUp } from "lucide-react";
 import { apiRequest } from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -10,6 +10,7 @@ import ChartTooltip from "../components/ChartTooltip";
 export default function PredictionsPage() {
   const { user } = useAuth();
   const [forecast, setForecast] = useState(null);
+  const [cashflow, setCashflow] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -19,8 +20,12 @@ export default function PredictionsPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await apiRequest("/predictions");
+        const [res, cfRes] = await Promise.all([
+          apiRequest("/predictions"),
+          apiRequest("/predictions/cashflow-forecast?days=90").catch(() => null),
+        ]);
         setForecast(res);
+        setCashflow(cfRes);
       } catch (err) {
         setError(err.message || "Failed to generate predictions.");
       } finally {
@@ -231,6 +236,43 @@ export default function PredictionsPage() {
           )}
         </div>
       </div>
+
+      {cashflow?.projection?.length ? (
+        <div className="card" style={{ marginTop: "18px" }}>
+          <div className="card-header" style={{ flexWrap: "wrap", gap: "10px" }}>
+            <div>
+              <h3 className="card-title">90-Day Cash Flow Runway Projection</h3>
+              <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: 0 }}>
+                Current balance {formatCurrency(cashflow.current_balance, currency)} · Net daily cashflow{" "}
+                {cashflow.net_daily_cashflow >= 0 ? "+" : ""}{formatCurrency(cashflow.net_daily_cashflow, currency)}/day
+              </p>
+            </div>
+            <span className={`badge ${cashflow.status === "surplus" ? "badge-emerald" : "badge-coral"}`}>
+              {cashflow.status === "surplus"
+                ? "Positive Cash Flow Runway"
+                : `Est. Runway: ${cashflow.runway_days ?? 0} days`}
+            </span>
+          </div>
+          <div style={{ width: "100%", height: 240 }}>
+            <ResponsiveContainer>
+              <AreaChart data={cashflow.projection}>
+                <CartesianGrid stroke="rgba(180,190,183,0.1)" strokeDasharray="3 3" />
+                <XAxis dataKey="date" stroke="#849188" fontSize={11} />
+                <YAxis stroke="#849188" fontSize={12} />
+                <Tooltip content={<ChartTooltip currency={currency} />} />
+                <Area
+                  type="monotone"
+                  dataKey="projected_balance"
+                  name="Projected Balance"
+                  stroke="#10B981"
+                  fill="rgba(16, 185, 129, 0.2)"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
