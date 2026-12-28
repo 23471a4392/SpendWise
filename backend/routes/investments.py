@@ -259,3 +259,56 @@ def record_trade(holding_id: int):
     db.session.add(tx)
     db.session.commit()
     return jsonify({"holding": holding.to_dict(include_trades=True), "trade": tx.to_dict()}), 201
+
+
+@investments_bp.post("/rebalance")
+@login_required
+def calculate_rebalance_plan():
+    data = request.get_json(silent=True) or {}
+    targets = data.get("targets")
+    if not isinstance(targets, dict) or not targets:
+        return jsonify({"error": "targets must be a non-empty object mapping asset_type to percentage."}), 400
+
+    try:
+        total_pct = round(sum(float(v) for v in targets.values()), 2)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Target allocation values must be numeric."}), 400
+
+    if abs(total_pct - 100.0) > 0.1:
+        return jsonify({"error": f"Target allocations must sum to 100% (got {total_pct}%)."}), 400
+
+    holdings = InvestmentHolding.query.filter_by(user_id=g.current_user.id).all()
+    current_by_type = defaultdict(float)
+    total_val = 0.0
+    for h in holdings:
+        mv = float(h.quantity) * float(h.current_price)
+        current_by_type[h.asset_type] += mv
+        total_val += mv
+
+    extra_cash = float(data.get("additional_cash", 0.0) or 0.0)
+    target_total = max(0.0, total_val + extra_cash)
+
+    all_types = sorted(set(current_by_type.keys()) | set(targets.keys()))
+    plan = []
+    for asset_type in all_types:
+        curr_val = round(current_by_type.get(asset_type, 0.0), 2)
+        tgt_pct = float(targets.get(asset_type, 0.0))
+        tgt_val = round(target_total * (tgt_pct / 100.0), 2)
+        diff = round(tgt_val - curr_val, 2)
+        action = "buy" if diff > 0.01 else ("sell" if diff < -0.01 else "hold")
+        plan.append({
+            "asset_type": asset_type,
+            "current_value": curr_val,
+            "current_pct": round((curr_val / total_val) * 100, 1) if total_val > 0 else 0.0,
+            "target_pct": round(tgt_pct, 1),
+            "target_value": tgt_val,
+            "delta_amount": diff,
+            "action": action,
+        })
+
+    return jsonify({
+        "current_portfolio_value": round(total_val, 2),
+        "additional_cash": round(extra_cash, 2),
+        "projected_portfolio_value": round(target_total, 2),
+        "plan": plan,
+    }), 200
