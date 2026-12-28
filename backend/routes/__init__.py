@@ -14,6 +14,7 @@ from routes.calendar import calendar_bp
 from routes.notifications import notifications_bp
 from routes.admin import admin_bp
 from routes.settings import settings_bp
+from routes.investments import investments_bp
 
 ALL_BLUEPRINTS = [
     auth_bp,
@@ -32,4 +33,5 @@ ALL_BLUEPRINTS = [
     notifications_bp,
     admin_bp,
     settings_bp,
+    investments_bp,
 ]

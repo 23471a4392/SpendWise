@@ -11,6 +11,7 @@ from models.finance import (
     LoanPayment,
 )
 from models.system import Notification, AppSetting, AuditLog
+from models.investment import InvestmentHolding, InvestmentTransaction
 
 __all__ = [
     "User",
@@ -28,5 +29,7 @@ __all__ = [
     "Notification",
     "AppSetting",
     "AuditLog",
+    "InvestmentHolding",
+    "InvestmentTransaction",
     "utcnow",
 ]
