@@ -203,3 +203,46 @@ def export_pdf():
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@analytics_bp.get("/payment-methods")
+@login_required
+def payment_methods_analytics():
+    start_d, end_d, _granularity, err = _get_date_range_and_granularity()
+    if err:
+        return jsonify({"error": err}), 400
+
+    txs = Transaction.query.filter(
+        Transaction.user_id == g.current_user.id,
+        Transaction.type == "expense",
+        Transaction.transaction_date >= start_d,
+        Transaction.transaction_date <= end_d,
+    ).all()
+
+    buckets = defaultdict(lambda: {"total": 0.0, "count": 0})
+    grand_total = 0.0
+    for tx in txs:
+        pm = tx.payment_method or "Other"
+        amt = float(tx.amount)
+        buckets[pm]["total"] += amt
+        buckets[pm]["count"] += 1
+        grand_total += amt
+
+    rows = []
+    for pm, info in sorted(buckets.items(), key=lambda x: x[1]["total"], reverse=True):
+        total = round(info["total"], 2)
+        cnt = info["count"]
+        rows.append({
+            "payment_method": pm,
+            "total_amount": total,
+            "transaction_count": cnt,
+            "average_ticket": round(total / cnt, 2) if cnt > 0 else 0.0,
+            "share_pct": round((total / grand_total) * 100, 1) if grand_total > 0 else 0.0,
+        })
+
+    return jsonify({
+        "start_date": start_d.isoformat(),
+        "end_date": end_d.isoformat(),
+        "grand_total": round(grand_total, 2),
+        "methods": rows,
+    }), 200
