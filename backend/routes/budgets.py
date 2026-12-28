@@ -130,3 +130,48 @@ def delete_budget(budget_id: int):
     db.session.delete(budget)
     db.session.commit()
     return jsonify({"message": "Budget deleted."}), 200
+
+
+@budgets_bp.get("/annual")
+@login_required
+def annual_budget_overview():
+    try:
+        year = int(request.args.get("year", date.today().year))
+    except ValueError:
+        return jsonify({"error": "Invalid year parameter."}), 400
+    if not (2000 <= year <= 2100):
+        return jsonify({"error": "Year must be between 2000 and 2100."}), 400
+
+    budgets = Budget.query.filter_by(user_id=g.current_user.id, year=year).all()
+    by_month = {m: [] for m in range(1, 13)}
+    for b in budgets:
+        by_month[b.month].append(b)
+
+    months = []
+    annual_limit = 0.0
+    annual_spent = 0.0
+    for m in range(1, 13):
+        mb = by_month[m]
+        if not mb:
+            months.append({"month": m, "limit_amount": 0.0, "spent_amount": 0.0, "utilization_pct": 0.0, "budget_count": 0})
+            continue
+        spending = get_month_category_spending(g.current_user.id, m, year)
+        m_limit = round(sum(float(b.limit_amount) for b in mb), 2)
+        m_spent = round(sum(float(spending.get(b.category, 0.0)) for b in mb), 2)
+        annual_limit += m_limit
+        annual_spent += m_spent
+        months.append({
+            "month": m,
+            "limit_amount": m_limit,
+            "spent_amount": m_spent,
+            "utilization_pct": round((m_spent / m_limit) * 100, 1) if m_limit > 0 else 0.0,
+            "budget_count": len(mb),
+        })
+
+    return jsonify({
+        "year": year,
+        "annual_limit": round(annual_limit, 2),
+        "annual_spent": round(annual_spent, 2),
+        "overall_utilization_pct": round((annual_spent / annual_limit) * 100, 1) if annual_limit > 0 else 0.0,
+        "months": months,
+    }), 200
