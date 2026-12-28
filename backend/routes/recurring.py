@@ -179,6 +179,24 @@ def delete_recurring(rp_id: int):
     return jsonify({"message": "Recurring payment deleted."}), 200
 
 
+def _post_recurring_payment(rp: RecurringPayment, user_id: int, paid_date: date) -> Transaction:
+    tx = Transaction(
+        user_id=user_id,
+        type="expense",
+        category=rp.category,
+        subcategory=rp.payment_type,
+        amount=rp.amount,
+        transaction_date=paid_date,
+        payment_method=rp.payment_method,
+        description=f"Recurring payment: {rp.title}",
+        recurring_payment_id=rp.id,
+    )
+    rp.last_paid_date = paid_date
+    rp.next_due_date = advance_due_date(rp.next_due_date, rp.frequency)
+    db.session.add(tx)
+    return tx
+
+
 @recurring_bp.post("/<int:rp_id>/pay")
 @login_required
 def mark_recurring_paid(rp_id: int):
@@ -194,21 +212,36 @@ def mark_recurring_paid(rp_id: int):
             return jsonify({"error": d_err}), 400
         paid_date = d_err
 
-    tx = Transaction(
-        user_id=g.current_user.id,
-        type="expense",
-        category=rp.category,
-        subcategory=rp.payment_type,
-        amount=rp.amount,
-        transaction_date=paid_date,
-        payment_method=rp.payment_method,
-        description=f"Recurring payment: {rp.title}",
-        recurring_payment_id=rp.id,
-    )
-    rp.last_paid_date = paid_date
-    rp.next_due_date = advance_due_date(rp.next_due_date, rp.frequency)
-
-    db.session.add(tx)
+    tx = _post_recurring_payment(rp, g.current_user.id, paid_date)
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"item": _serialize_recurring(rp), "transaction": tx.to_dict()}), 200
+
+
+@recurring_bp.post("/process-due")
+@login_required
+def process_due_recurring():
+    data = request.get_json(silent=True) or {}
+    as_of = date.today()
+    if data.get("as_of_date"):
+        ok_d, d_err = parse_iso_date(data.get("as_of_date"), "As-of date")
+        if not ok_d:
+            return jsonify({"error": d_err}), 400
+        as_of = d_err
+
+    due_items = RecurringPayment.query.filter(
+        RecurringPayment.user_id == g.current_user.id,
+        RecurringPayment.is_active.is_(True),
+        RecurringPayment.next_due_date <= as_of,
+    ).all()
+
+    processed = []
+    for rp in due_items:
+        tx = _post_recurring_payment(rp, g.current_user.id, rp.next_due_date or as_of)
+        processed.append({"recurring_id": rp.id, "title": rp.title, "amount": float(rp.amount)})
+
+    if processed:
+        db.session.commit()
+        sync_user_notifications(g.current_user.id)
+
+    return jsonify({"processed_count": len(processed), "processed_items": processed}), 200
