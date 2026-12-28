@@ -185,3 +185,19 @@ def contribute_goal(goal_id: int):
     db.session.commit()
     sync_user_notifications(g.current_user.id)
     return jsonify({"goal": _serialize_goal(goal)}), 201
+
+
+@goals_bp.get("/completed")
+@login_required
+def list_completed_goals():
+    goals = (
+        SavingsGoal.query.filter_by(user_id=g.current_user.id, status="completed")
+        .order_by(SavingsGoal.updated_at.desc())
+        .all()
+    )
+    items = [_serialize_goal(goal) for goal in goals]
+    return jsonify({
+        "completed_count": len(items),
+        "total_achieved_amount": round(sum(i["current_amount"] for i in items), 2),
+        "goals": items,
+    }), 200
