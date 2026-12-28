@@ -21,6 +21,10 @@ export default function GoalsPage() {
   const [contribGoal, setContribGoal] = useState(null);
   const [contribForm, setContribForm] = useState({ amount: "", contribution_date: todayISO(), note: "" });
   const [submitting, setSubmitting] = useState(false);
+  const [simGoalId, setSimGoalId] = useState("");
+  const [simMonthly, setSimMonthly] = useState("250");
+  const [simResult, setSimResult] = useState(null);
+  const [simulating, setSimulating] = useState(false);
 
   const currency = user?.currency || "USD";
   const dateFormat = user?.date_format || "YYYY-MM-DD";
@@ -29,8 +33,12 @@ export default function GoalsPage() {
     setLoading(true);
     try {
       const res = await apiRequest("/goals");
-      setGoals(res.goals || []);
+      const list = res.goals || [];
+      setGoals(list);
       setSummary(res.summary || {});
+      if (!simGoalId && list.length > 0) {
+        setSimGoalId(String(list[0].id));
+      }
     } catch (err) {
       showToast(err.message || "Failed to load savings goals.", "error");
     } finally {
@@ -120,6 +128,23 @@ export default function GoalsPage() {
       loadGoals();
     } catch (err) {
       showToast(err.message || "Delete failed.", "error");
+    }
+  };
+
+  const handleSimulate = async (e) => {
+    e.preventDefault();
+    if (!simGoalId) return;
+    setSimulating(true);
+    try {
+      const res = await apiRequest(`/goals/${simGoalId}/simulate`, {
+        method: "POST",
+        body: { monthly_contribution: Number(simMonthly) },
+      });
+      setSimResult(res);
+    } catch (err) {
+      showToast(err.message || "Simulation failed.", "error");
+    } finally {
+      setSimulating(false);
     }
   };
 
@@ -239,6 +264,58 @@ export default function GoalsPage() {
           ))}
         </div>
       )}
+
+      {goals.length > 0 ? (
+        <div className="card" style={{ marginTop: "18px" }}>
+          <div className="card-header">
+            <h3 className="card-title">Goal Milestone What-If Simulator</h3>
+            <span className="badge badge-gold">Pace Forecast</span>
+          </div>
+          <form onSubmit={handleSimulate} className="form-grid" style={{ marginBottom: "14px" }}>
+            <div className="form-group">
+              <label className="form-label">Select Goal</label>
+              <select className="form-control" value={simGoalId} onChange={(e) => setSimGoalId(e.target.value)}>
+                {goals.map((g) => (
+                  <option key={g.id} value={g.id}>{g.title}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Monthly Contribution</label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                className="form-control mono"
+                value={simMonthly}
+                onChange={(e) => setSimMonthly(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ justifyContent: "flex-end" }}>
+              <button type="submit" className="btn btn-primary" disabled={simulating}>
+                {simulating ? "Simulating..." : "Simulate Pace"}
+              </button>
+            </div>
+          </form>
+          {simResult ? (
+            <div className="alert-box" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+              <div>
+                <strong>{simResult.goal_title}</strong>: {formatCurrency(simResult.remaining_amount, currency)} remaining ·{" "}
+                <strong>{simResult.months_to_complete} month(s)</strong> at {formatCurrency(simResult.monthly_contribution, currency)}/mo →{" "}
+                <span className="mono">{formatDate(simResult.projected_completion_date, dateFormat)}</span>
+              </div>
+              {simResult.deadline ? (
+                <span className={`badge ${simResult.on_track_for_deadline ? "badge-emerald" : "badge-coral"}`}>
+                  {simResult.on_track_for_deadline
+                    ? "On Track for Deadline"
+                    : `Needs ${formatCurrency(simResult.required_monthly_for_deadline, currency)}/mo`}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? "Edit Savings Goal" : "Create Savings Goal"}>
         <form onSubmit={handleSave} className="form-grid">
