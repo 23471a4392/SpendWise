@@ -764,3 +764,40 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .page-title {
+    font-size: 22px;
+  }
+  .grid-kpi {
+    grid-template-columns: 1fr;
+  }
+  .card {
+    padding: 14px;
+  }
+  .modal-card {
+    width: calc(100vw - 24px);
+    padding: 16px;
+    max-height: 90vh;
+  }
+  .btn,
+  .form-control {
+    min-height: 40px;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 9px 8px;
+    font-size: 12.5px;
+  }
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+  }
+}
